@@ -116,7 +116,9 @@ export const LINE11_SIMULATION: SimulationData = {
   calibration: {
     ...LINE14_SIMULATION.calibration,
     dwellModel: 'station', // 图定停站按本线站表；官方只到分钟，逻辑为主
-    ridershipTarget: { weekday: 900000, weekend: 700000 }, // 【假设】无11号线逐日客流实测
+    // 用户 2026-11-29：日客流 77～120 万人次（双休日最低～工作日最高）。每日在中心值 ±5% 内抽（calibration 的通用规则），
+    // 所以中心取 120/1.05、77/0.95。
+    ridershipTarget: { weekday: Math.round(1200000 / 1.05), weekend: Math.round(770000 / .95) },
     peakSection: { day: 'weekday', from: 'NX', to: 'SL', hours: [[7, 9], [18, 19]] },
     profiles: {
       weekday: [[4, 0], [5.25, .12], [6, .4], [7, 1.8], [8, 3], [9.5, .75], [12, .6], [16, .7], [17.5, 2.2], [19, 1.2], [20, .6], [22, .25], [23.75, 0]],

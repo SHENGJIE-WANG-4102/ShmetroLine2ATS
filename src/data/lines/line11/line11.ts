@@ -333,8 +333,8 @@ export const LINE11_CORE: CoreLineData = {
   ],
   STATIONS, STATION_EN,
   LINE_INFO: { name: '上海轨道交通11号线', shortName: '11号线', color: 0x871c2b, colorCss: '#871c2b',
-    trainLength: 140, platformLength: 145, maxSpeedKmh: 100, capacity: 1460, crushCapacity: 1950, fleet: 82, cars: 6 },
-  FLEET_TYPES: [{ type: '11A01', from: 11001, to: 11082, digits: 5, source: 'L11-01：6A，82列，一个车辆模型；车长/载客【假设】' }],
+    trainLength: 140, platformLength: 145, maxSpeedKmh: 100, capacity: 2100, crushCapacity: 2800, fleet: 82, cars: 6 },
+  FLEET_TYPES: [{ type: '11A01', from: 11001, to: 11082, digits: 5, source: 'L11-01：6A，82列，一个车辆模型；载客 2100 人/列（用户 2026-11-29），超员 2800 按原超员/定员比【假设】' }],
   FLEET: Array.from({ length: 82 }, (_, i) => ({ no: String(11001 + i), type: '11A01', n: 11001 + i })),
   DIRECTIONS: { DN: { label: '下行', towards: '迪士尼', prefix: '11' }, UP: { label: '上行', towards: '花桥/嘉定北', prefix: '11' } },
   LAYOUT: {

@@ -857,7 +857,11 @@ export interface LineData {
     /** Wayside signals for CBTC trains. 'darkForCbtc': a signal whose route (or, with none set, every
      * route it starts) is a running route stays dark for a communicating train in a CBTC zone; shunt
      * routes (turnback, siding, tail, depot) stay lit. 'lit': every signal is always lit. */
-    wayside: 'darkForCbtc' | 'lit' };
+    wayside: 'darkForCbtc' | 'lit';
+    /** A lit platform starter in front of a train standing at its stop clears only once that
+     * train's TDT shows this many seconds or fewer (held: stays red). Absent: it clears with
+     * its route. */
+    starterClearS?: number };
   automation: 'DTO' | 'UTO' | 'ATO';
   core: CoreLineData;
   firstLast: FirstLastData;

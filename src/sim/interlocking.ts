@@ -508,5 +508,15 @@ function litAspect(sim: Sim, i: number, facing: Train | undefined) {
     const st = sim.sec[s];
     if (st.disturbed || st.preset || st.occ && !(following && st.commOnly)) return 'R';
   }
+  if (starterHeld(sim, facing)) return 'R';
   return r.shunt ? 'W' : r.diverging ? 'Y' : 'G';
+}
+
+/** The starter in front of `facing`, standing at its stop, stays red until its TDT is down to
+ * LINE.signalling.starterClearS, or while it is held (用户 2026-11-29). */
+function starterHeld(sim: Sim, facing: Train | undefined): boolean {
+  const clear = LINE.signalling.starterClearS;
+  const shown = facing?.departureDisplay;
+  if (clear === undefined || !facing || facing.phase !== 'dwell' || !shown || shown.departedAt !== undefined) return false;
+  return facing.hold || shown.at !== undefined && Number.isFinite(shown.at) && shown.at - sim.t > clear;
 }

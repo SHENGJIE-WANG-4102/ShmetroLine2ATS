@@ -784,7 +784,8 @@ function authorityBlocker(sim: Sim, option: ResourceOption, self: number): Resou
     if (rid >= 0) locked.add(rid);
   }
   for (const phase of option.phases) for (const sw of phaseSwitches(sim, phase)) {
-    if (!sim.sw[sw.sw].lockCount || sim.sw[sw.sw].pos === sw.pos) continue;
+    // a locked switch still being thrown to this option's position was locked for it (our own route)
+    if (!sim.sw[sw.sw].lockCount || sim.sw[sw.sw].pos === sw.pos || sim.sw[sw.sw].target === sw.pos) continue;
     for (const [other] of sim.routes)
       if (sim.topo.routes[other].switches.some(s => s.sw === sw.sw && s.pos !== sw.pos)) locked.add(other);
   }

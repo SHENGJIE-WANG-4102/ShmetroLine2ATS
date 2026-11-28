@@ -83,4 +83,20 @@ describe('wayside signal aspects', () => {
     occupyAhead(main, false);
     expect(face(sig, {})).toEqual({ shown: 'R', lit: 'R' });
   });
+
+  it('starterClearS: the starter in front of a dwelling train clears only once its departure countdown is down to it', async () => {
+    const { LINE, pick, set, face, sim } = await fixture('11');
+    const clear = LINE.signalling.starterClearS!;
+    expect(clear).toBeGreaterThan(0);
+    const main = pick(false), sig = main.start;
+    set(main);
+    const shown = (at: number | undefined, more: Partial<Train> = {}) =>
+      face(sig, { phase: 'dwell', hold: false, departureDisplay: { stop: undefined as never, side: '', at }, ...more }).lit;
+    expect(shown(sim.t + clear + 5)).toBe('R');
+    expect(shown(sim.t + clear)).toBe('G');
+    expect(shown(sim.t + clear + 5, { hold: true })).toBe('R');
+    expect(shown(sim.t + clear - 5, { hold: true })).toBe('R');
+    expect(shown(Infinity)).toBe('G');
+    expect(face(sig, { phase: 'run', departureDisplay: undefined }).lit).toBe('G');
+  });
 });

@@ -1051,6 +1051,8 @@ function arriveAtBerth(sim: Sim, tr: Train, task: Task) {
     return;
   }
   if (task.k === 'stable') {
+    // the pull-out into the storage track ends here, as at a stop
+    if (tr.tbStage === 'depart') setTurnbackStage(sim, tr, 'none');
     tr.phase = 'stabled';
     tr.phaseSince = sim.t;
     tr.inService = false;

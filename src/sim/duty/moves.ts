@@ -789,7 +789,17 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     if (yard.depot < 0) {
       if (yard.dir === undefined || yard.berth === undefined) return false;
       const earliest = Math.max(arr(a) + (a.dir === toward(X, yard.station) ? THROUGH_MIN : minTurn(X)), yard.after ?? -Infinity);
-      if (X === yard.station) return false;
+      if (X === yard.station) {
+        // A car ending at the place's own station shunts in off its arrival
+        // platform (shuntEntries). Its track is a turnback track here: no
+        // turn already held at this station may still need it.
+        const link = topo.berths[yard.berth].link;
+        if (arr(a) < (yard.after ?? -Infinity) || !topo.stations[X].shuntEntries.some(e => e.storageLink === link && e.incoming === a.dir)
+          || (places.get(X) ?? []).some(p => p.to > arr(a))) return false;
+        if (dry) return true;
+        endOf.set(a.id, { kind: 'stable', station: X, berth: yard.berth });
+        return true;
+      }
       const dir = toward(X, yard.station);
       if (!dir) return false;
       const turnX = a.dir !== dir;

@@ -418,3 +418,10 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 画图：`GeomParams.skip`（`geometry.ts`）。跳过段里的节点不放、没有宽度，两头直接相接；换行不会落在跳过段里。分界线和 ZC1/ZC2 标记照原样。
 - 公共文件：`src/data/types.ts`、`src/sim/topology.ts`、`src/ui/app.ts`、`src/ui/geometry.ts`、`src/data/lines/line11/line11.ts`。排图不受影响；2 号线、14 号线没有 `viewStation`，视图和以前一样。
 - 验证：`tsc`、`check:rules`、`geometry`、`line-capabilities`、`test-line` 通过；开发页面看了 ZC1 视图，赛车场右端标「接嘉定新城」，嘉定新城左端标「接上海赛车场」，中间是 ZC1/ZC2 分界线。
+
+## D243 存车的列车不画前方「行车线」（2026-11-29）
+
+- 起因：用户截图 00:00 浦三路、00:33 安亭，存车的车前面还画着绿线，像进路没取消。
+- 那条绿线是 `trackview.ts` `routeShown` 按车的授权画的「前方去路」，不是联锁进路。存车车保留授权，所以一直画着。
+- 定了什么：`phase === 'stabled'` 的车不画前方去路。另外存车入位时把停在 `depart` 的折返阶段清掉（`ats.ts` `arriveAtBerth` 的 `stable` 分支），列车信息不再显示「折返阶段 牵出」。
+- 改动的公共文件：`src/ui/trackview.ts`、`src/sim/ats.ts`（`tbStage` 只给界面和本车折返用，排图不读）。

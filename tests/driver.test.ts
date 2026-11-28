@@ -15,7 +15,8 @@ import {OPERATIONS} from '../src/data/current';
 import {setMode,turnbackDwell} from '../src/sim/onboard';
 import {checkSafety} from '../src/sim/invariants';
 import {driveOverrun,reverseToMark} from './helpers/driver-approach';
-import {stopError,advance} from '../src/sim/movement';
+import {stopError,advance,sectionBudget} from '../src/sim/movement';
+import {LEVEL_LATE} from '../src/sim/energy';
 import { fixtureTrain } from './helpers/fixture-train';
 const make=()=>new Sim({dayType:'weekday',date:'2026-10-22',dateLabel:'driver',startTime:14400,seed:7,noPossessions:true,autoRadio:false});
 function fixture(){
@@ -459,6 +460,24 @@ describe('driver controls and physical enable',()=>{
   // so the 50 km/h platform cap costs less: 122.2 s.
   expect(capped.dn.reduce((a,b)=>a+b,0)-minimum.dn.reduce((a,b)=>a+b,0)).toBeCloseTo(122.2, 1);
   expect(OPERATIONS.platformPassKmh).toBe(45);expect(OPERATIONS.platformStopKmh).toBe(Infinity);
+ });
+ it('ATO far ahead of time spends only the planned section run; behind a late follower it spends none',()=>{
+  const {s,t}=fixture();
+  const trip=s.plan.trips.find(x=>!x.cancelled&&x.stops.length>2&&x.stops[0].stop&&x.stops[1].stop)!;
+  const here=trip.stops[1],prev=trip.stops[0];
+  const berth=platformBerth(s.topo,here.st,trip.dir);
+  const stop:any={k:'stop',station:here.st,berth,trip:trip.id,stopIndex:1,arr:s.t+1000,dep:s.t+1030,doors:true,revenue:true};
+  const fastest=(trip.dir==='DN'?s.rt.dn:s.rt.up)[Math.min(prev.st,here.st)]-OPERATIONS.sectionRunAllowanceS;
+  const cap=60*Math.max(1,(here.arr-prev.dep)/fastest);
+  t.inService=true;t.delay=0;
+  expect(cap).toBeLessThan(200);
+  expect(sectionBudget(s,t,stop,()=>60)).toBeCloseTo(cap,6);
+  // on time (within the tolerance): the diagram's own budget
+  stop.arr=s.t+cap+3;expect(sectionBudget(s,t,stop,()=>60)).toBeCloseTo(cap+3,6);
+  // the next train due at that platform runs late: no slack spent at all
+  const o={...t,id:t.id+1000,delay:LEVEL_LATE+10,tasks:[{...stop,arr:stop.arr+300,dep:stop.arr+330}]};s.trainList.push(o);
+  expect(sectionBudget(s,t,stop,()=>60)).toBe(0);
+  o.delay=LEVEL_LATE-1;expect(sectionBudget(s,t,stop,()=>60)).toBeCloseTo(cap+3,6);
  });
  it('RM retains the TBTC AM offer when CBTC is unavailable',()=>{
   const {s,t}=fixture();t.mode='RM';t.comm=false;

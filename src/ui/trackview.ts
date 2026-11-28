@@ -969,6 +969,8 @@ export class TrackView {
       // and one standing at its stop shows the way out only once its doors are closed and locked again (用户, D188)
       const atStop = tr.phase === 'dwell' || tr.stopDist >= 0 && tr.stopDist <= 1 && tr.v < 0.1;
       if (tr.phase === 'dwell' && !tr.stopWorkDone) continue;
+      // a stored train is going nowhere: it keeps its authority but shows no way ahead
+      if (tr.phase === 'stabled') continue;
       // nor one that is turning back: its way on runs the other way once it has changed ends (用户, D188)
       if (tr.tbStage === 'reverse' || tr.tbStage === 'manual' || tr.tbStage === 'arrive' && (atStop || tr.stopDist < 0)) continue;
       // stopDist −1: no stop in range (snapshot of Infinity, a manual train or a far stop), the authority alone

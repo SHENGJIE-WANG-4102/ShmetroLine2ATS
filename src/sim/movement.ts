@@ -9,7 +9,7 @@ import { originStandAt } from './calibration';
 import { nextLink, linkChain, signalAtEntry, type Dir } from './topology';
 import { profileOf, heightAt, chainSense, gradeAccelAt, gradeAlong, brakingSpeedH } from './gradient';
 import { adhesionLimit, LOW_ADH_BPLAN, LOW_ADH_TRACTION } from './adhesion';
-import { levelAccel, trainLevel } from './energy';
+import { levelAccel, trainLevel, LEVEL_LATE } from './energy';
 import { swPos } from './interlocking';
 import { TRACTION_UNITS } from './vehicle';
 import { PERF, brakingSpeed, jerkLimited, tractionAccel, atoTractionAccel, atoControl, withinStopApproach, atoBrakeProfile, atoLimitSpeed, atoStopReady, atoStopMargin, sectionPlan, sectionRecommended, sectionEta, staticLinkLimit, taskPlatformLimit, levelTarget, type SectionLimit } from './dynamics';
@@ -1069,7 +1069,8 @@ export function updateTrainMotion(sim: Sim, tr: Train, dt: number) {
         && Math.abs(budgetDistance - (old.distance - tr.lastDs)) <= 2
         ? { ...old.state } : { phase: 'traction' as const, recovered: false, neutral: 0 };
       tr.ato = { state,
-        plan: sectionPlan(budgetDistance, tr.v, nextStop.arr - sim.t, ceiling, profile().limits, atoMargin, tr.a, level, gradeAhead),
+        plan: sectionPlan(budgetDistance, tr.v, sectionBudget(sim, tr, nextStop,
+          () => etaToStop(budgetDistance, tr.v, PERF.vMax - PERF.atoMargin, profile().limits, PERF.atoMargin)), ceiling, profile().limits, atoMargin, tr.a, level, gradeAhead),
         berth: nextStop.berth, arrival: nextStop.arr, level, ceiling, manual: tr.manual, distance: budgetDistance, obstructed };
     }
     tr.ato!.distance = budgetDistance;
@@ -1341,3 +1342,38 @@ export function indexBodies(sim: Sim) {
 /** Unhindered time (s) to stop `dist` metres ahead from speed `v`, cruising
  * at `cruise` with nominal traction and service braking. */
 export const etaToStop = sectionEta;
+
+/** Is the train next due at `stop`'s platform after `tr` running late (LEVEL_LATE)? */
+function followerLate(sim: Sim, tr: Train, stop: StopTask): boolean {
+  let next: Train | undefined, at = Infinity;
+  for (const o of sim.trainList) {
+    if (o === tr || !o.inService) continue;
+    const due = o.tasks.find(k => k.k === 'stop' && k.berth === stop.berth) as StopTask | undefined;
+    if (due?.arr != null && due.arr > stop.arr! && due.arr < at) { at = due.arr; next = o; }
+  }
+  return !!next && next.delay > LEVEL_LATE;
+}
+
+/** Earliness up to this is spent running, as the planned slack itself (s). */
+const EARLY_RUN_TOLERANCE_S = 5;
+/**
+ * The time ATO takes to `stop`: until its planned arrival, but no longer than
+ * the planned run of this section scaled to the way still to go (`fastEta`,
+ * the quickest run from here). A train well ahead of time (a stop skipped, a
+ * manual run) arrives early and waits at the platform for its departure:
+ * ATO spends the section's own slack, never minutes of earliness at a crawl.
+ * While the train next due at that platform runs late (LEVEL_LATE), this one
+ * spends no slack at all: it runs its quickest, out of the late one's way.
+ */
+export function sectionBudget(sim: Sim, tr: Train, stop: StopTask, fastEta: () => number): number {
+  if (followerLate(sim, tr, stop)) return 0;
+  const left = stop.arr! - sim.t;
+  const trip = sim.plan.trips[stop.trip], k = stop.stopIndex;
+  const here = trip && k ? trip.stops[k] : undefined, prev = trip && k ? trip.stops[k - 1] : undefined;
+  if (!here || !prev?.stop || here.st !== stop.station) return left;
+  const fastest = (trip.dir === 'DN' ? sim.rt.dn : sim.rt.up)[Math.min(prev.st, here.st)] - OPERATIONS.sectionRunAllowanceS;
+  if (!(fastest > 0)) return left;
+  const cap = fastEta() * Math.max(1, (here.arr - prev.dep) / fastest);
+  return left > cap + EARLY_RUN_TOLERANCE_S ? cap : left;
+}
+
