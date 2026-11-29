@@ -38,11 +38,11 @@ describe('field section measurement harness', () => {
     updateTrainMotion(sim,auto,.1);expect(auto.vTarget).toBeCloseTo(cm,8);expect(auto.vRecommended).toBeUndefined();
     restore(sim,saved);const manual=sim.trains.get(id)!;const task=manual.tasks[0];
     if(task.k!=='stop'||task.arr===null)throw Error('expected onward arrival');
-    manual.tasks[0]={...task,arr:task.arr+120};updateTrainMotion(sim,manual,.1);
-    // More slack first lengthens the coast; it no longer has to lower the
-    // recommendation at this exact position in the initial traction curve.
-    expect(manual.ato!.plan.cutoff).toBeLessThanOrEqual(saved.trains.find(t=>t.id===id)!.ato?.plan.cutoff ?? PERF.vMax);
-    expect(manual.ato!.plan.eta).toBeGreaterThan(auto.ato!.plan.eta);
+    // D240: slack beyond the section's own run is spent at the platform, not here,
+    // so the advisory answers a tighter budget (a later one is capped)
+    manual.tasks[0]={...task,arr:task.arr-20};updateTrainMotion(sim,manual,.1);
+    expect(manual.ato!.plan.cutoff).toBeGreaterThanOrEqual(saved.trains.find(t=>t.id===id)!.ato?.plan.cutoff ?? 0);
+    expect(manual.ato!.plan.eta).toBeLessThan(auto.ato!.plan.eta);
     expect({v:manual.v,a:manual.a,off:manual.off,link:manual.link,delay:manual.delay}).toEqual(motion);
     const cp=capture(sim);manual.vRecommended=99;restore(sim,cp);
     expect(sim.trains.get(id)!.vRecommended).toBe(cp.trains.find(t=>t.id===id)!.vRecommended);

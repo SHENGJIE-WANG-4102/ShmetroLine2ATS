@@ -12,7 +12,7 @@ import { settleDroppedCalls } from './connections';
 import type { Dir, Topology, TrackPoint, RouteStep } from './topology';
 import { berthFits, nextLink, signalAtEntry, travelDirection, ahead, chainAhead, terminalsAhead, linkChain, reversedBerthPoint, occupiedTurnbackBerth, stablingBerth, lineEnd } from './topology';
 import { cancelRoute as cancelInterlockedRoute, swPos, trySetRoute, releaseRoute, approachLocked, bindRouteApproach, committedTrain, relockRescueApproach, signalPassed, type CmdResult } from './interlocking';
-import { computeBody, reverseTrain, goalBerth, stopError, berthError, moveBack, rescueRouteReady, reversePermission, retreatRouteBlocker, withdrawAuthority } from './movement';
+import { computeBody, followerLate, reverseTrain, goalBerth, stopError, berthError, moveBack, rescueRouteReady, reversePermission, retreatRouteBlocker, withdrawAuthority } from './movement';
 import { takeVehicle, putVehicle, peekVehicle } from './yard';
 import { callRmPreset, unsafeAhead, openCall } from './radio';
 import { applyEB, grantRM, setMode, autoMode, cbtcAvailable, distToNextSignal, turnbackDwell, simulatedAmDriver, driverTurnbackKind, calibratedRearTurnback } from './onboard';
@@ -995,7 +995,7 @@ function arriveAtBerth(sim: Sim, tr: Train, task: Task) {
       tr.autoOpenAt = tr.manual ? undefined : sim.t + OPERATIONS.autoDoorOpenDelay[0] + sim.rng() * (OPERATIONS.autoDoorOpenDelay[1] - OPERATIONS.autoDoorOpenDelay[0]);
       // Prepare the final target now; only physical opening is delayed.
       tr.doorsAwait = true;
-      if (tr.manual) tr.dwellUntil = tr.depReadyAt = Math.max(sim.t + (task.minDwell ?? MIN_DWELL), task.dep ?? 0);
+      if (tr.manual) tr.dwellUntil = tr.depReadyAt = regulatedReady(sim, tr, task, task.minDwell ?? MIN_DWELL) ?? Math.max(sim.t + (task.minDwell ?? MIN_DWELL), task.dep ?? 0);
       else prepareDoorCycle(sim, tr, task, p, tr.mode === 'RM');
       return;
     }
@@ -1149,12 +1149,21 @@ function prepareDoorCycle(sim: Sim, tr: Train, task: StopTask, p: number, noLink
   if (tr.extraDwell > 0) { dwell += tr.extraDwell; tr.extraDwell = 0; }
   const closeExtra = task.doors ? (ps.psd === 'bypass' ? BYPASS_EXTRA : ps.psdLinkFault || noLink ? PSL_EXTRA : 0) : 0;
   dwell += closeExtra;
-  let ready = began + dwell;
-  if (task.dep !== null && task.arr !== null && task.dep > task.arr && task.revenue)
-    ready = began + regulatedDwell(task.dep - task.arr, dwell, began - task.arr);
-  else if (task.dep !== null) ready = Math.max(ready, task.dep, began + 20);
-  tr.dwellUntil = ready;
+  tr.dwellUntil = regulatedReady(sim, tr, task, dwell) ?? (task.dep !== null ? Math.max(began + dwell, task.dep, began + 20) : began + dwell);
   tr.depReadyAt = began + dwell;
+}
+
+/**
+ * When a train arriving now at an intermediate passenger stop is due away
+ * (undefined elsewhere). An early train waits for its departure, so the
+ * headways behind it stay as drawn; while the train next due at this platform
+ * runs late it does not: it leaves on its planned dwell, out of the late one's
+ * way (D245, with the section run of D240). Decided once on arrival, so the
+ * countdown never jumps.
+ */
+function regulatedReady(sim: Sim, tr: Train, task: StopTask, minimum: number): number | undefined {
+  if (task.dep === null || task.arr === null || task.dep <= task.arr || !task.revenue) return undefined;
+  return sim.t + regulatedDwell(task.dep - task.arr, minimum, sim.t - task.arr, !followerLate(sim, tr, task));
 }
 
 /** Opening commits the exchange prepared at standstill; it never moves the departure target. */

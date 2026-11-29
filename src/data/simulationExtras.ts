@@ -22,7 +22,7 @@ export interface SimulationExtras {
      * driver starts `startAfterLampS` [min, max] after the lamp. Absent: plannedCloseBudget. */
     driverCloseRule?: { closeFromS: number; typicalToS: number; lateProbability: number; overrunMaxS: number;
       lampDelayS: number; startAfterLampS: [number, number] };
-    maxEarlyHold: number; maxDwellBusy: number; maxDwell: number;
+    maxDwellBusy: number; maxDwell: number;
     doorsPerSide: number; exchangePerDoor: number;
   };
   gradient: {

@@ -44,7 +44,7 @@ export const LINE14_SIMULATION: SimulationData = {
     tides: { weekday: { stationWeights: [], amplitude: 0, morning: 8, evening: 18, width: 2 }, weekend: { stationWeights: [], amplitude: 0, morning: 8, evening: 18, width: 2 } },
     // 【假设】自动门物理作业预算；图定停站量使用本线站表，不继承其他线路客流停站拟合。
     plannedDoorBudget: 12, plannedCloseBudget: 8, minDwell: 20,
-    maxEarlyHold: 10, maxDwellBusy: 70, maxDwell: 60, doorsPerSide: 40, exchangePerDoor: 2.2,
+    maxDwellBusy: 70, maxDwell: 60, doorsPerSide: 40, exchangePerDoor: 2.2,
   },
   // 全地下；无坡度资料，暂不模拟越江深槽，绝不继承其他线路地形。
   gradient: { depths: {}, stationDepth: 14, elevated: 12, ground: 1, flat: 115, ramp: .024, valley: .003, maxDip: 9, river: null },

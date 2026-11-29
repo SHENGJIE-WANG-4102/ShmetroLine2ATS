@@ -6,7 +6,7 @@ import { utoBusy, utoVehicleWait } from './uto';
 import type { Sim } from './engine';
 import type { Train, BodySeg, StopTask } from './model';
 import { originStandAt } from './calibration';
-import { nextLink, linkChain, signalAtEntry, type Dir } from './topology';
+import { nextLink, linkChain, signalAtEntry, chainAhead, travelDirection, type Dir } from './topology';
 import { profileOf, heightAt, chainSense, gradeAccelAt, gradeAlong, brakingSpeedH } from './gradient';
 import { adhesionLimit, LOW_ADH_BPLAN, LOW_ADH_TRACTION } from './adhesion';
 import { levelAccel, trainLevel, LEVEL_LATE } from './energy';
@@ -1343,13 +1343,22 @@ export function indexBodies(sim: Sim) {
  * at `cruise` with nominal traction and service braking. */
 export const etaToStop = sectionEta;
 
-/** Is the train next due at `stop`'s platform after `tr` running late (LEVEL_LATE)? */
-function followerLate(sim: Sim, tr: Train, stop: StopTask): boolean {
+/**
+ * Is the train that will reach `stop`'s platform next after `tr` running late
+ * (LEVEL_LATE)? That is the one still due there, not ahead of `tr`, with the
+ * earliest expected arrival — not the one drawn next: a train that left late
+ * may now run behind the one drawn after it (28291: 017 due 隆德路 07:50:59,
+ * 138 s late behind 011 due 07:53:09), and that train is the one waiting on `tr`.
+ */
+export function followerLate(sim: Sim, tr: Train, stop: StopTask): boolean {
+  const dir = travelDirection(sim.topo, tr), here = sim.trainChain(tr);
   let next: Train | undefined, at = Infinity;
   for (const o of sim.trainList) {
     if (o === tr || !o.inService) continue;
     const due = o.tasks.find(k => k.k === 'stop' && k.berth === stop.berth) as StopTask | undefined;
-    if (due?.arr != null && due.arr > stop.arr! && due.arr < at) { at = due.arr; next = o; }
+    if (due?.arr == null || (chainAhead(dir, here, sim.trainChain(o)) ?? 0) > 0) continue;
+    const expected = due.arr + Math.max(0, o.delay);
+    if (expected < at) { at = expected; next = o; }
   }
   return !!next && next.delay > LEVEL_LATE;
 }

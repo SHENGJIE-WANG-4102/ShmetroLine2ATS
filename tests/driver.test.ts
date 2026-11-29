@@ -478,6 +478,9 @@ describe('driver controls and physical enable',()=>{
   const o={...t,id:t.id+1000,delay:LEVEL_LATE+10,tasks:[{...stop,arr:stop.arr+300,dep:stop.arr+330}]};s.trainList.push(o);
   expect(sectionBudget(s,t,stop,()=>60)).toBe(0);
   o.delay=LEVEL_LATE-1;expect(sectionBudget(s,t,stop,()=>60)).toBeCloseTo(cap+3,6);
+  // order swapped: the late train drawn before this one now runs behind it (28291) and still counts
+  o.delay=LEVEL_LATE+120;o.tasks=[{...stop,arr:stop.arr-60,dep:stop.arr-30}];
+  expect(sectionBudget(s,t,stop,()=>60)).toBe(0);
  });
  it('RM retains the TBTC AM offer when CBTC is unavailable',()=>{
   const {s,t}=fixture();t.mode='RM';t.comm=false;

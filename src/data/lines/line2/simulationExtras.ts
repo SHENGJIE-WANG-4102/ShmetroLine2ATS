@@ -16,7 +16,7 @@ export const SIMULATION_EXTRAS: SimulationExtras = {
       weekend: { stationWeights: [], amplitude: 0, morning: 8, evening: 18, width: 2 },
     },
     plannedDoorBudget: 15, plannedCloseBudget: 10, minDwell: 22,
-    maxEarlyHold: 10, maxDwellBusy: 85, maxDwell: 70, doorsPerSide: 40, exchangePerDoor: 2.2,
+    maxDwellBusy: 85, maxDwell: 70, doorsPerSide: 40, exchangePerDoor: 2.2,
   },
   gradient: {
     depths: { 虹桥火车站: 18, 人民广场: 16, 南京东路: 18, 陆家嘴: 19, 世纪大道: 17, 龙阳路: 15 },

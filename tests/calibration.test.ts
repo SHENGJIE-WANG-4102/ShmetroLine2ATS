@@ -179,7 +179,8 @@ describe('D74 diagram ATO levels',()=>{
   expect(s.integrity.violations).toHaveLength(0);
  });
 });
-function fixture(station:number,delay:number,dwell:number,waiting=0,load=0){
+/** `followerDelay`: a train due at the same platform five minutes later runs this late as `tr` arrives. */
+function fixture(station:number,delay:number,dwell:number,waiting=0,load=0,followerDelay?:number){
  const s=new Sim({dayType:'weekday',dateLabel:'calibration',startTime:14400,seed:7,noPossessions:true});advance(s,2);const tr=fixtureTrain(s);
  for(const other of [...s.trainList])if(other!==tr)s.removeTrain(other);
  for(const id of [...s.routes.keys()])releaseRoute(s,id);
@@ -197,7 +198,11 @@ function fixture(station:number,delay:number,dwell:number,waiting=0,load=0){
   tr.tasks.push({k:'stop',berth:platformBerth(s.topo,st,'DN'),station:st,trip:-1,arr:arrival,dep,doors:true,revenue:true});
  }
  tr.maDist=tr.maFar=0;tr.maSigs=[];tr.lastMa=Infinity;tr.stopDist=0;tr.lastDs=0;
- computeBody(s,tr);indexBodies(s);s.plat[berth.platform].waiting=waiting;updateTrainTasks(s,tr);
+ computeBody(s,tr);indexBodies(s);s.plat[berth.platform].waiting=waiting;
+ const follower=followerDelay===undefined?undefined:{...tr,id:tr.id+1000,delay:followerDelay,tasks:[{...tr.tasks[0],arr:arr+300,dep:arr+330}]};
+ if(follower)s.trainList.push(follower);
+ updateTrainTasks(s,tr);
+ if(follower)s.trainList.splice(s.trainList.indexOf(follower),1);
  return {s,tr,p:berth.platform};
 }
 describe('automatic dwell and ATO regulation',()=>{
@@ -286,10 +291,16 @@ describe('automatic dwell and ATO regulation',()=>{
   expect(classify(s,tr).code).toBe('COMM_LOSS');
   tr.comm=true;expect(classify(s,tr).code).toBe('EB');
  });
- it('caps early platform regulation at ten seconds and keeps ATP speed supervision',()=>{
-  const {s,tr}=fixture(5,-60,25,0,0);expect(tr.dwellUntil-s.t).toBeCloseTo(35,1);
-  advance(s,35.3);expect(tr.delay).toBeLessThan(-49);advance(s,20);
+ it('holds an early train for its departure unless the train due next there runs late, keeping ATP speed supervision',()=>{
+  // D245: the whole minute early is spent at the platform
+  const {s,tr}=fixture(5,-60,25,0,0);expect(tr.dwellUntil-s.t).toBeCloseTo(85,1);
+  const task=tr.tasks[0];if(task.k!=='stop')throw new Error('fixture stop');task.trip=0;
+  advance(s,85.3+OPERATIONS.autoStartDelay[1]);expect(tr.phase).toBe('run');
+  const departure=s.depLog.find(d=>d.st===5)!;expect(departure.delay).toBeGreaterThanOrEqual(DOOR_CLOSE_S+OPERATIONS.autoStartDelay[0]-PLANNED_CLOSE_BUDGET);advance(s,20);
   expect(tr.vTarget).toBeLessThanOrEqual(tr.vPermit);expect(tr.v).toBeLessThanOrEqual(tr.vPermit+.15);expect(tr.eb).toBe(false);
+  // behind a late follower it keeps only its planned dwell; a follower within LEVEL_LATE changes nothing
+  const late=fixture(5,-60,25,0,0,LEVEL_LATE+10);expect(late.tr.dwellUntil-late.s.t).toBeCloseTo(25,1);
+  const onTime=fixture(5,-60,25,0,0,LEVEL_LATE-1);expect(onTime.tr.dwellUntil-onTime.s.t).toBeCloseTo(85,1);
  });
 });
 describe('calibrated plan structure',()=>{

@@ -74,7 +74,6 @@ export function driverDepartureDelayS(draw: { startS: number }): number {
  return DOOR_CLOSE_S + RULE!.lampDelayS + draw.startS;
 }
 export const MIN_DWELL = C.minDwell; // D73保留的停站下限；物理门序列改用DOOR_CYCLE期望值
-export const MAX_EARLY_HOLD = C.maxEarlyHold;
 export const MAX_DWELL_BUSY = C.maxDwellBusy; // 【假设】 peak ceiling, calibrated against fleet counts (D73)
 export const MAX_DWELL = C.maxDwell;
 export const DOORS_PER_SIDE = C.doorsPerSide; // eight cars, five doors per car
@@ -120,8 +119,10 @@ export function passengerMinimum(board: number, alight: number, crowded: boolean
  const exchange=Math.max(7,(board+alight)/rate);
  return Math.max(MIN_DWELL,DOOR_CYCLE+exchange)+Math.min(30,Math.max(0,surge-1)*6);
 }
-/** Origins keep their published departure slots; the 10-second cap applies to
- * intermediate stops, never to turnback/depot positioning or dispatcher holds. */
-export function regulatedDwell(planned: number, minimum: number, arrivalDelay: number): number {
- return Math.max(minimum,planned-(arrivalDelay>0?arrivalDelay:Math.max(-MAX_EARLY_HOLD,arrivalDelay)));
+/** Dwell at an intermediate stop: a late train gives up its delay, down to
+ * `minimum`; an early one waits for its departure (`holdEarly`, D245) or else
+ * keeps its planned dwell. Origins, turnback/depot positioning and dispatcher
+ * holds keep their own rules. */
+export function regulatedDwell(planned: number, minimum: number, arrivalDelay: number, holdEarly: boolean): number {
+ return Math.max(minimum,planned-(arrivalDelay>0||holdEarly?arrivalDelay:0));
 }
