@@ -39,7 +39,10 @@ describe('driver controls and physical enable',()=>{
   expect(doorEnable(s,t)).toEqual({L:true,R:true,depot:false});
   expect(driverDoor(s,t,'L').ok).toBe(true);expect(t.doorSide).toBe('L');
   expect(driverDoor(s,t,'R').ok).toBe(true);expect(t.doorSide).toBe('B');
-  s.t+=.3;doorMotionTick(s);expect(driverDoor(s,t,'R').ok).toBe(true);
+  s.t+=.3;doorMotionTick(s);
+  // a driver closes one side at a time; the last side completes the close
+  expect(driverDoor(s,t,'R').ok).toBe(true);expect(t.doorSide).toBe('L');expect(t.doorsOpen).toBe(true);
+  expect(driverDoor(s,t,'L').ok).toBe(true);
   s.t=t.doorLockedAt!;doorMotionTick(s);expect(t.doorSide).toBe('');expect(t.doorsOpen).toBe(false);
   const faces=s.topo.platforms.filter(p=>p.station===st&&p.pool===undefined&&p.from===undefined);
   for(const p of faces)expect(p.face==='NS').toBe(STATIONS[st].doubleSided!.includes(p.track));

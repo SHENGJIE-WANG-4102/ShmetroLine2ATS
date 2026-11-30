@@ -1327,6 +1327,11 @@ export function driverDoor(sim: Sim, tr: Train, side: DoorSide): { ok: boolean; 
   // doors the signalling opened before the driver took over
   if (tr.doorsOpen && !tr.doorSide && plat) tr.doorSide = plat;
   if (tr.doorSide && doorsCover(tr.doorSide, side)) {
+    // both sides open: the driver closes them one side at a time, the last one completes the close
+    if (tr.doorSide === 'B' && side !== 'B' && tr.doorsOpen) {
+      tr.doorSide = side === 'L' ? 'R' : 'L';
+      return { ok: true, msg: `${word(side)}车门关闭` };
+    }
     if (!plat || !doorsCover(plat, side) || !tr.doorsOpen) { closeDoors(sim, tr, -1); return { ok: true, msg: `${word(side)}车门开始关闭` }; }
     if (st?.doors && doorCloseHold(sim, tr)) return { ok: false, msg: '列车车门无法关闭，等待处置' };
     const displayAt = dwellDepartureAt(tr);

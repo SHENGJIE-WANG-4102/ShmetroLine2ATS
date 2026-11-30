@@ -133,7 +133,8 @@ export class TrackView {
   private swGfx: { sw: number; node: number; n: Graphics; r: Graphics; x: Graphics; lk: Graphics; p: P }[] = [];
   private sigGfx: (SignalGfx | null)[] = [];
   /** `edgeTop`: the platform's track side (its screen doors) is its top edge */
-  private platGfx: ({ rect: Graphics; bar: Graphics; x: number; y: number; w: number; h: number; edgeTop: boolean } | null)[] = [];
+  /** `outer`: the side platform of a main with a platform on both sides (its edge faces the track too) */
+  private platGfx: ({ rect: Graphics; bar: Graphics; x: number; y: number; w: number; h: number; edgeTop: boolean; outer?: { y: number; h: number; edgeTop: boolean } } | null)[] = [];
   private yardGfx: { depot: number; box: Graphics; veh: Graphics; x: number; y: number; w: number; h: number; key: string }[] = [];
   private trains = new Map<number, TrainGfx>();
   private statics: StaticLabel[] = [];
@@ -396,7 +397,8 @@ export class TrackView {
       }
       const rect = new Graphics().rect(x0, y0, x1 - x0, y1 - y0);
       // a main with a platform on both sides: the side platform outside it too
-      if (p.face === 'NS') rect.rect(x0, up ? top + L.upY - 30 : top + L.dnY + 9, x1 - x0, 21);
+      const outer = p.face === 'NS' ? { y: up ? top + L.upY - 30 : top + L.dnY + 9, h: 21, edgeTop: !up } : undefined;
+      if (outer) rect.rect(x0, outer.y, x1 - x0, outer.h);
       rect.fill({ color: 0xffffff });
       rect.tint = stationOpened(p.station) ? C.platform : 0x454b50;
       rect.eventMode = 'static';
@@ -409,7 +411,7 @@ export class TrackView {
       // an inner UP face has its track above, an inner DN (or middle-track) face below; a side platform the reverse
       // (广兰路的中间线站台面不论属哪个方向，股道都在下方：站台门画在下沿，用户 2026-11-07；
       //  中间线和下行共用岛式站台时（南翔）股道在上方)
-      this.platGfx.push({ rect, bar, x: x0, y: y0, w: x1 - x0, h: y1 - y0, edgeTop: p.pool !== undefined ? topo.platforms[p.pool].track === 'DN' : jp && p.from !== undefined ? up : up !== side });
+      this.platGfx.push({ rect, bar, x: x0, y: y0, w: x1 - x0, h: y1 - y0, edgeTop: p.pool !== undefined ? topo.platforms[p.pool].track === 'DN' : jp && p.from !== undefined ? up : up !== side, outer });
     }
 
     // station names, transfer chips, km posts
@@ -936,6 +938,7 @@ export class TrackView {
         : f & PLT.PSDOPEN ? C.psdOpen : C.psdClosed;
       const lh = detail ? 4 : 3;
       g.bar.rect(g.x, g.edgeTop ? g.y : g.y + g.h - lh, g.w, lh).fill({ color: psd });
+      if (g.outer) g.bar.rect(g.x, g.outer.edgeTop ? g.outer.y : g.outer.y + g.outer.h - lh, g.w, lh).fill({ color: psd });
     }
 
     // yards
@@ -1404,6 +1407,7 @@ export class TrackView {
     } else if (sel.kind === 'platform') {
       const pg = this.platGfx[sel.id];
       if (pg) g.rect(pg.x - 4, pg.y - 4, pg.w + 8, pg.h + 8).stroke({ width: 3, color: c });
+      if (pg?.outer) g.rect(pg.x - 4, pg.outer.y - 4, pg.w + 8, pg.outer.h + 8).stroke({ width: 3, color: c });
     } else if (sel.kind === 'depot') {
       const yg = this.yardGfx.find((y) => y.depot === sel.id);
       if (yg) g.rect(yg.x - 4, yg.y - 4, yg.w + 8, yg.h + 8).stroke({ width: 3, color: c });
