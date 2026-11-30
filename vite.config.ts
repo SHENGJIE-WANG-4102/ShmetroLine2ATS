@@ -3,7 +3,11 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   worker: { format: 'es' },
-  server: {port:5173,strictPort:true,watch:{ignored:['**/src-tauri/**']}},
+  // Only the app is served: worktree checkouts (.claude/worktrees), probe output (work/)
+  // and reference material are neither scanned for dependencies nor watched — the dev
+  // server hung crawling them.
+  optimizeDeps: { entries: ['index.html'] },
+  server: {port:5173,strictPort:true,watch:{ignored:['**/src-tauri/**','**/.claude/**','**/work/**','**/reference/**']}},
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 2000,

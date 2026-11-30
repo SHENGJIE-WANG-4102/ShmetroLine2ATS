@@ -7,7 +7,7 @@
 import { h, clear } from './dom';
 import type { RecordedVolume } from '../data/audio/onboardbank';
 import type { Store } from './store';
-import { fmtTime } from './theme';
+import { fmtTime, ATS_STYLES, type AtsStyle } from './theme';
 import { UI_SCALES, loadPref, savePref } from './layout';
 import { toast } from './confirm';
 import { timePick } from './timepick';
@@ -135,6 +135,14 @@ export class Header {
         ...UI_SCALES.map((v) => item(`${Math.round(v * 100)}%`, () => { this.hooks.setScale(v); this.refreshScale(); }, { on: Math.abs(v - scale) < 1e-3 })),
         h('div', { class: 'msep' }),
         item('放大', () => this.stepScale(1), { key: 'Ctrl +' }), item('缩小', () => this.stepScale(-1), { key: 'Ctrl −' })),
+      // ATS track drawing of every track view (用户决定 2026-11-30, D246)
+      sub('ATS 画面', ATS_STYLES[this.store.atsStyle],
+        ...(Object.keys(ATS_STYLES) as AtsStyle[]).map(k => item(ATS_STYLES[k], () => {
+          this.store.atsStyle = k;
+          savePref('atsStyle', k);
+          this.store.emit('atsStyle');
+          this.refreshScale();
+        }, { on: k === this.store.atsStyle }))),
       sub('声音', muted ? '静音' : '开启',
         item('开启', () => this.hooks.setMuted(false), { on: !muted, key: 'M' }), item('静音', () => this.hooks.setMuted(true), { on: muted, key: 'M' })),
       sub('VVVF 电磁音', traction ? '开启' : '关闭',

@@ -2,6 +2,8 @@ import { GROUP } from '../data/current';
 import { assertScope, currentScope } from '../data/scope';
 import {archiveDiagnostics,previousDiagnostics,downloadDiagnostics} from './diagnosticFiles';
 import {toast} from './confirm';
+import { loadPref } from './layout';
+import { ATS_STYLES, type AtsStyle } from './theme';
 /**
  * UI-side state: latest snapshot from the worker, plan, events, alarms and
  * the dispatcher's current selection. Also wraps the worker protocol.
@@ -26,6 +28,8 @@ type Listener = () => void;
 export const TRACE_STRIDE = 4;
 
 export class Store {
+  /** track drawing of every track view (D246); the app saves the choice */
+  atsStyle: AtsStyle = ((v: string) => v in ATS_STYLES ? v as AtsStyle : 'tacs')(loadPref('atsStyle', 'tacs'));
   private previews = new Map<number, (p: import('../sim/planning').PlanPreview) => void>();
   topo: Topology;
   worker: Worker;

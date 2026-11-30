@@ -467,8 +467,9 @@ export class App {
     const head = (t: string) => h('div', { class: 'h' }, t);
     const el = h('div', { class: 'legend-pop', onclick: () => this.toggleLegend() },
       head('轨道区段'),
-      ...i(C.trackFree, '空闲'), ...i(C.routeSet, '进路（列车前方细线，逐段给出）'), ...i(C.occComm, 'CBTC 列车占用'),
-      ...i(C.occAxle, '计轴占用（非通信车）'), ...i(C.disturbed, '故障占用'), ...i(C.preset, '预复位 / 临时限速'), ...i(C.blocked, '封锁 / 施工'),
+      ...(this.store.atsStyle === 'cbtc'
+        ? [...i(C.trackFree, '空闲'), ...i(C.routeSet, '进路锁闭（整区段）'), ...i(C.occCbtc, '通信车占用（整区段）'), ...i(C.occupied, '计轴占用（非通信车）')]
+        : [...i(C.trackFree, '空闲'), ...i(C.routeSet, '进路（列车前方细线，逐段给出）'), ...i(C.occupied, '列车占用（实际位置）'), ...i(C.occupied, '计轴占用（非通信车，整区段）')]), ...i(C.disturbed, '故障占用'), ...i(C.preset, '预复位 / 临时限速'), ...i(C.blocked, '封锁 / 施工'),
       ...i(C.env, '大风/暴雨限速'), ...i(C.routeGuide, '引导进路'),
       head('信号机'),
       ...b(C.sigStopDim, 'CBTC区 禁止（暗）'), ...b(C.sigStop, '禁止（后备区）'), ...b(C.sigGreen, '直向开放'), ...b(C.sigYellow, '侧向开放'),
@@ -729,6 +730,7 @@ export class App {
       s.send({ type: 'pis', station: st });
       if (this.mode === 'station' && sel?.kind === 'station' && sel.id !== this.station.station) this.openStation(sel.id);
     });
+    s.on('atsStyle', () => { if (this.legend) this.toggleLegend(true); });
     s.on('slowForCall', () => { if (this.header.speed > 5) { this.header.setSpeed(1); toast('来电：仿真速率已降至 1×', true); } });
     s.on('report', () => {
       const r = s.report;

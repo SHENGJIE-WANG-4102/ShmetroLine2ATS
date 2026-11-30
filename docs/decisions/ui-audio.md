@@ -425,3 +425,16 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 那条绿线是 `trackview.ts` `routeShown` 按车的授权画的「前方去路」，不是联锁进路。存车车保留授权，所以一直画着。
 - 定了什么：`phase === 'stabled'` 的车不画前方去路。另外存车入位时把停在 `depart` 的折返阶段清掉（`ats.ts` `arriveAtBerth` 的 `stable` 分支），列车信息不再显示「折返阶段 牵出」。
 - 改动的公共文件：`src/ui/trackview.ts`、`src/sim/ats.ts`（`tbStage` 只给界面和本车折返用，排图不读）。
+
+## D246 ATS 画面两种风格：卡斯柯 TACS 和卡斯柯 CBTC 占用（2026-11-30，用户决定）
+
+- 用户决定：提供两种 ATS 风格，一种是现在的卡斯柯 TACS（D188），另一种按卡斯柯风格出一个 CBTC 占用画面。
+- 定了什么：
+  - 设置 → ATS 画面切换，总览和车站图一起变，选择记在本机（`atsStyle`）。默认 TACS，原样不变。
+  - CBTC 占用画面：配色、信号机、道岔、站台、车头和车次窗都沿用卡斯柯 TACS；只有轨道区段按联锁状态整段着色：只有通信车占用的区段为通信车占用色，有非通信车（计轴）占用为红，进路锁闭的区段整段绿（引导进路白）。不画列车实际位置的红条，也不画车头前方的细线进路。
+  - 区段颜色只在一处定：`theme.ts` `sectionColour`，两种风格共用故障占用、预复位闪烁。
+- 【假设】通信车占用用粉紫色（`C.occCbtc`）。依据：国内 CBTC ATS 常把通信车占用和非通信车（计轴）占用分两色，后者红色；卡斯柯 CBTC 画面的实际颜色资料里没有（参考截图只有 3 号线 TACS）。能推翻它的证据：卡斯柯 CBTC 线路（2、10、12、13、15–18 号线）调度大屏照片。
+- 【假设】自动通过进路（fleeting）和普通进路同色。ARS 把正线进路提前排好，所以 CBTC 画面上正线大多是绿的。
+- 顺带修：开发服务器启动后一直不响应（`main.ts` 请求 5 分钟无返回）。Vite 的依赖扫描和文件监视覆盖了整个仓库，包括 `.claude/worktrees/` 下的几份完整检出和 `work/` 探针输出。`vite.config.ts` 只扫 `index.html`，不监视 `.claude/`、`work/`、`reference/`；改后 `main.ts` 3 ms 返回。
+- 验证：车站图（真如）和总览（ZC3）两种画面都截图看过，图例跟着变。`tests/ats-style.test.ts`：两种风格的区段颜色规则。
+- 改动的公共文件：`src/ui/theme.ts`、`src/ui/store.ts`、`src/ui/trackview.ts`、`src/ui/header.ts`、`src/ui/app.ts`、`src/ui/help.ts`、`vite.config.ts`。只改前端，运行图和运行时不变。

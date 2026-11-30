@@ -16,7 +16,7 @@ import { LINE, STATIONS, LINE_INFO, DIRECTIONS, stationOpened, normalAutoMode } 
 import { formatTrainNumber } from './trainNumber';
 import { formatDrivingMode } from './drivingMode';
 import type { Store, Selection } from './store';
-import { C, FONT_CN, FONT_MONO, delayColor, loadColor } from './theme';
+import { C, FONT_CN, FONT_MONO, delayColor, loadColor, sectionColour } from './theme';
 import { Geometry, type P } from './geometry';
 import { placeTrainWindows, trainWindowWidth, LabelIndex, textWidth, lateText, type Rect } from './labels';
 
@@ -809,7 +809,8 @@ export class TrackView {
   update(snap: Snapshot, nowMs: number) {
     const phase = Math.floor(nowMs / 250);
     const sel = this.store.selection;
-    const key = `${phase}|${sel ? `${sel.kind}:${sel.id}` : ''}|${this.pendingStart}|${this.follow}`;
+    const style = this.store.atsStyle, tacs = style === 'tacs';
+    const key = `${phase}|${sel ? `${sel.kind}:${sel.id}` : ''}|${this.pendingStart}|${this.follow}|${style}`;
     if (snap === this.lastSnap && key === this.lastKey) return;
     this.lastKey = key;
     this.lastSnap = snap;
@@ -821,17 +822,12 @@ export class TrackView {
     // The head marker shows where a train is and which way it runs; the red
     // occupied track is its real extent.
     this.updateTrainBodies(snap);
-    const occupied=this.updateTrainOccupation(snap);
+    const occupied=this.updateTrainOccupation(snap, tacs);
 
-    // sections (CASCO TACS, D188): free track light blue, occupation red;
-    // a locked route is the thin green line drawn below, not a section colour
+    // sections (sectionColour): TACS leaves a locked route to the thin line drawn below
     for (let i = 0; i < this.sectionG.length; i++) {
       const f = snap.sections[i];
-      let c: number;
-      if (f & SEC.DIST) c = this.blink ? C.disturbed : 0x6a1a1a;
-      else if (f & SEC.PRESET) c = blinkSlow ? C.preset : 0x6a5a00;
-      else if (f & SEC.OCC && (!(f & SEC.COMM) || !occupied.has(i))) c = C.occupied;
-      else c = this.sectionMain[i] ? C.trackFree : C.trackFreeSide;
+      const c = sectionColour(style, f, { main: this.sectionMain[i], drawnExtent: occupied.has(i), blink: this.blink, blinkSlow });
       if (this.sectionG[i].tint !== c) this.sectionG[i].tint = c;
       this.tsrG[i].visible = (f & SEC.TSR) !== 0;
       this.envG[i].visible = (f & SEC.ENV) !== 0;
@@ -839,7 +835,7 @@ export class TrackView {
       this.blkG[i].visible = blk;
     }
 
-    this.updateRoutes(snap);
+    this.updateRoutes(snap, tacs);
 
     // switches
     for (const g of this.swGfx) {
@@ -1001,9 +997,9 @@ export class TrackView {
   /** A route is a thin line on the track with marks pointing the way it runs
    * (CASCO TACS), starting at the train head (routeShown): track the train has
    * passed returns to the free colour at once (用户决定, D188). */
-  private updateRoutes(snap: Snapshot) {
+  private updateRoutes(snap: Snapshot, shown: boolean) {
     const { geom } = this;
-    const items = this.routeShown(snap);
+    const items = shown ? this.routeShown(snap) : [];
     const key = items.map(it => `${it.link}${it.dir}:${Math.round(it.lo)}-${Math.round(it.hi)}${it.guide ? 'g' : ''}`).join(',');
     if (key === this.routeKey) return;
     this.routeKey = key;
@@ -1072,9 +1068,10 @@ export class TrackView {
     return C.trainHead;
   }
 
-  /** The occupied track of communicating trains, from their actual extent. */
-  private updateTrainOccupation(snap:Snapshot):Set<number> {
-    const paths=snap.trains.filter(t=>t.comm&&t.level==='CBTC').flatMap(t=>this.geom.trainOccupiedPath(t));
+  /** The occupied track of communicating trains, from their actual extent
+   * (TACS; `shown` false: none, the sections carry the occupation). */
+  private updateTrainOccupation(snap:Snapshot,shown:boolean):Set<number> {
+    const paths=shown?snap.trains.filter(t=>t.comm&&t.level==='CBTC').flatMap(t=>this.geom.trainOccupiedPath(t)):[];
     const occupied=new Set(paths.map(s=>s.section));
     const key=`${this.z}|${paths.map(s=>`${s.x1.toFixed(2)},${s.y1.toFixed(2)},${s.x2.toFixed(2)},${s.y2.toFixed(2)},${snap.sections[s.section]}`).join(';')}`;
     if(key!==this.occupiedKey) {
