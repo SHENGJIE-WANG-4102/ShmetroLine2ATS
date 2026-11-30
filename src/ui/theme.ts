@@ -29,8 +29,11 @@ export const C = {
   routeGuide: 0xe8eef5,
   /** occupied track (a train's actual extent, or a whole section by axle counting) */
   occupied: 0xe53030,
-  /** CBTC style: a section occupied by communicating trains only (【假设】 D246) */
-  occCbtc: 0xe86ad8,
+  /** CBTC style (D246): section colours of 交办运〔2022〕1号 B.2.3 表3 — 空闲蓝,
+   *  非 CBTC 车占用或区段故障粉, 计轴预复位湖蓝; CBTC 车占用红 = `occupied`. */
+  cbtcFree: 0x2196f3,
+  cbtcAxleOcc: 0xe040fb,
+  cbtcPreset: 0x18e1ff,
   occAxle: 0xff9a3c,
   disturbed: 0xff4040,
   preset: 0xffd400,
@@ -97,26 +100,31 @@ export const C = {
 /**
  * How the ATS draws track (用户决定 2026-11-30, D246), both after CASCO:
  * - tacs: a train's actual extent in red, the route a thin line ahead of the head (D188);
- * - cbtc: whole sections from interlocking state — communicating-train
- *   occupancy, axle (non-communicating) occupancy and locked routes each a section colour.
+ * - cbtc: whole sections from interlocking state, coloured after the
+ *   national ATS display table (交办运〔2022〕1号 B.2.3), routes green.
  */
 export type AtsStyle = 'tacs' | 'cbtc';
 export const ATS_STYLES: Record<AtsStyle, string> = { tacs: '卡斯柯 TACS', cbtc: '卡斯柯 CBTC 占用' };
 
 /**
- * Colour of a track section (snapshot flags `f`, SEC). Faults and preset
- * blink in both styles. TACS: red where no communicating train's actual
- * extent is drawn over it (`drawnExtent`), a locked route keeps the track
- * colour (its thin line is drawn on top). CBTC: the whole section shows
- * communicating-train occupancy, axle occupancy or a locked route.
+ * Colour of a track section (snapshot flags `f`, SEC).
+ * TACS: faults and preset blink; red where no communicating train's actual
+ * extent is drawn over it (`drawnExtent`); a locked route keeps the track
+ * colour (its thin line is drawn on top).
+ * CBTC: steady whole-section colours — CBTC-train occupancy red, a
+ * non-communicating train or an axle fault (both set OCC without COMM) pink,
+ * axle preset cyan, a locked route green (guide white), free blue.
  */
 export function sectionColour(style: AtsStyle, f: number, o: { main: boolean; drawnExtent: boolean; blink: boolean; blinkSlow: boolean }): number {
+  if (style === 'cbtc') {
+    if (f & SEC.OCC) return f & SEC.COMM ? C.occupied : C.cbtcAxleOcc;
+    if (f & SEC.PRESET) return C.cbtcPreset;
+    if (f & SEC.LOCK) return f & SEC.GUIDE ? C.routeGuide : C.routeSet;
+    return C.cbtcFree;
+  }
   if (f & SEC.DIST) return o.blink ? C.disturbed : 0x6a1a1a;
   if (f & SEC.PRESET) return o.blinkSlow ? C.preset : 0x6a5a00;
-  if (style === 'cbtc') {
-    if (f & SEC.OCC) return f & SEC.COMM ? C.occCbtc : C.occupied;
-    if (f & SEC.LOCK) return f & SEC.GUIDE ? C.routeGuide : C.routeSet;
-  } else if (f & SEC.OCC && (!(f & SEC.COMM) || !o.drawnExtent)) return C.occupied;
+  if (f & SEC.OCC && (!(f & SEC.COMM) || !o.drawnExtent)) return C.occupied;
   return o.main ? C.trackFree : C.trackFreeSide;
 }
 
