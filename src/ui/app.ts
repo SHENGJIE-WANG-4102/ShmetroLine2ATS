@@ -27,8 +27,10 @@ import { openReport } from './report';
 import { h, clear } from './dom';
 import { fmtTime, hex, C } from './theme';
 import { holidayOf, isoDate, parseTime } from '../sim/calendar';
+import { historySeedOf } from '../sim/dayRandom';
 export { parseTime };
-export const newOperatingSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+/** A new launch: its own random session seed, and the day's history seed (D248). */
+export const operatingSeeds = (date: string, dayType: string) => ({ seed: crypto.getRandomValues(new Uint32Array(1))[0], historySeed: historySeedOf(date, dayType) });
 import { INSTRUCTOR_EVENTS, SCENARIOS, instructorEventIds } from '../sim/scenario';
 import { LINE, GROUP, WEATHER_RULES, unattended, visibleLineGroups, LINE_ATO_FALLBACK } from '../data/current';
 import { formatDrivingMode } from './drivingMode';
@@ -856,7 +858,7 @@ export class App {
       const [y, m, dd] = dateIn.iso().split('-').map(Number);
       const nd = new Date(y, (m || 1) - 1, dd || 1);
       if (Number.isNaN(nd.getTime())) { toast('日期格式应为 YYYY-MM-DD', false); return; }
-      const c: SimConfig = { dayType: dayTypeOf(nd, hol.checked), dateLabel: dateLabel(nd, hol.checked), date: isoDate(nd), startTime: parseTime(st.value), seed: newOperatingSeed(), autoRadio: auto.checked,
+      const c: SimConfig = { dayType: dayTypeOf(nd, hol.checked), dateLabel: dateLabel(nd, hol.checked), date: isoDate(nd), startTime: parseTime(st.value), ...operatingSeeds(isoDate(nd), dayTypeOf(nd, hol.checked)), autoRadio: auto.checked,
         randomFaults:Number(random.value),instructorEvents:[...checks].filter(([,c])=>c.checked).map(([id])=>id),
         ...(drive.value === 'ATO' ? { driveMode: 'ATO' as const } : {}) };
       savePref('randomFaults',c.randomFaults);

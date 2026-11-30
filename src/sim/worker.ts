@@ -8,7 +8,7 @@
 import { Sim, FIXED_DT } from './engine';
 import type { Command, FromWorker, ToWorker, SimConfig } from './model';
 import { nextOperatingConfig, unfinishedAtRollover } from './operatingDay';
-import { OPERATING_DAY, historySeedOf } from './dayRandom';
+import { OPERATING_DAY } from './dayRandom';
 import { capture, restore, type Checkpoint } from './state';
 import { applyInput, checkpointDroppedAfterRunUp, compactCheckpoints, exportDiagnostics, stringifyDiagnostics, type RecordedInput } from './diagnostics';
 import { preparePlan } from './planning';
@@ -85,11 +85,7 @@ async function start(raw: SimConfig) {
   const phase=(phase:'diagram'|'cache'|'warmup'|'complete')=>post({type:'startup',phase,elapsed:performance.now()-began});
   const generation = ++starting;
   initializing = true;
-  const config: SimConfig = { ...raw, startTime: dayTime(raw.startTime) ?? DAY_FIRST, seed: Number.isFinite(raw.seed) ? raw.seed : 1 };
-  // D248: the day's history before the start time is the same for every launch
-  // (a replayed or restarted config keeps the one it already has)
-  if (config.historySeed === undefined && !config.scenario && config.date) config.historySeed = historySeedOf(config.date, config.dayType);
-  phase('diagram');
+  const config: SimConfig = { ...raw, startTime: dayTime(raw.startTime) ?? DAY_FIRST, seed: Number.isFinite(raw.seed) ? raw.seed : 1 };  phase('diagram');
   await buildIdReady;
   if (buildId) await loadBuild(buildId);
   if (generation !== starting) return;

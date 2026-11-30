@@ -7,7 +7,7 @@ import './styles.css';
 import { Application } from 'pixi.js';
 import { buildTopology } from './sim/topology';
 import { Store } from './ui/store';
-import { App, parseTime, newOperatingSeed } from './ui/app';
+import { App, parseTime, operatingSeeds } from './ui/app';
 import { dayTypeOf, dateLabel } from './ui/header';
 import { isoDate } from './sim/calendar';
 import { C, fmtTime } from './ui/theme';
@@ -75,7 +75,7 @@ async function main() {
   // an unreadable or out-of-day ?t= falls back to the default start
   const start = Number.isFinite(parsed) && parsed <= 27.7 * 3600 ? parsed : 7 * 3600 + 40 * 60;
   const holiday = params.get('holiday') === '1';
-  const cfg: SimConfig = { scope: currentScope(), dayType: dayTypeOf(d, holiday), dateLabel: dateLabel(d, holiday), date: isoDate(d), startTime: start, seed: newOperatingSeed() };
+  const cfg: SimConfig = { scope: currentScope(), dayType: dayTypeOf(d, holiday), dateLabel: dateLabel(d, holiday), date: isoDate(d), startTime: start, ...operatingSeeds(isoDate(d), dayTypeOf(d, holiday)) };
   bootMsg.textContent = `生成 ${cfg.dateLabel} 运行图并推演至 ${fmtTime(start)}…`;
   if(isDesktop()) {
     document.getElementById('boot')!.style.display='none';
