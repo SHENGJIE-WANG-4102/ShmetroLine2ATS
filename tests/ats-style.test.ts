@@ -12,11 +12,13 @@ describe('ATS track styles (D246)', () => {
     expect(sectionColour('cbtc', SEC.OCC | SEC.COMM, quiet)).toBe(C.occupied);
     expect(sectionColour('cbtc', SEC.OCC | SEC.COMM, { ...quiet, drawnExtent: true })).toBe(C.occupied);
     expect(sectionColour('cbtc', SEC.OCC, quiet)).toBe(C.cbtcAxleOcc);
-    expect(sectionColour('cbtc', SEC.LOCK, quiet)).toBe(C.routeSet);
-    expect(sectionColour('cbtc', SEC.LOCK | SEC.GUIDE, quiet)).toBe(C.routeGuide);
+    expect(sectionColour('cbtc', SEC.LOCK | SEC.CLAIM, quiet)).toBe(C.routeSet);
+    expect(sectionColour('cbtc', SEC.LOCK | SEC.CLAIM | SEC.GUIDE, quiet)).toBe(C.routeGuide);
+    // an automatic route no train is bound to stays free-coloured
+    expect(sectionColour('cbtc', SEC.LOCK | SEC.ROUTEFLEET, quiet)).toBe(C.cbtcFree);
     expect(sectionColour('cbtc', SEC.PRESET | SEC.LOCK, quiet)).toBe(C.cbtcPreset);
     // occupation wins over the route it runs on and over a preset it is sweeping
-    expect(sectionColour('cbtc', SEC.LOCK | SEC.OCC | SEC.COMM, quiet)).toBe(C.occupied);
+    expect(sectionColour('cbtc', SEC.LOCK | SEC.CLAIM | SEC.OCC | SEC.COMM, quiet)).toBe(C.occupied);
     expect(sectionColour('cbtc', SEC.PRESET | SEC.OCC, quiet)).toBe(C.cbtcAxleOcc);
   });
 

@@ -113,13 +113,14 @@ export const ATS_STYLES: Record<AtsStyle, string> = { tacs: '卡斯柯 TACS', cb
  * colour (its thin line is drawn on top).
  * CBTC: steady whole-section colours — CBTC-train occupancy red, a
  * non-communicating train or an axle fault (both set OCC without COMM) pink,
- * axle preset cyan, a locked route green (guide white), free blue.
+ * axle preset cyan, a locked route on a train's way (CLAIM) green (guide white),
+ * free blue — an automatic route no train is bound to shows free.
  */
 export function sectionColour(style: AtsStyle, f: number, o: { main: boolean; drawnExtent: boolean; blink: boolean; blinkSlow: boolean }): number {
   if (style === 'cbtc') {
     if (f & SEC.OCC) return f & SEC.COMM ? C.occupied : C.cbtcAxleOcc;
     if (f & SEC.PRESET) return C.cbtcPreset;
-    if (f & SEC.LOCK) return f & SEC.GUIDE ? C.routeGuide : C.routeSet;
+    if (f & SEC.LOCK && f & SEC.CLAIM) return f & SEC.GUIDE ? C.routeGuide : C.routeSet;
     return C.cbtcFree;
   }
   if (f & SEC.DIST) return o.blink ? C.disturbed : 0x6a1a1a;

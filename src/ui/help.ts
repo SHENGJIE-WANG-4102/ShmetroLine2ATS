@@ -54,7 +54,7 @@ const PAGES: Page[] = [
       h('div', {},
         h('h3', {}, '轨道区段'),
         h('ul', { style: 'list-style:none;padding:0' },
-          sw(hex(C.trackFree), '空闲'), sw(hex(C.routeSet), '进路：TACS 画面为列车前方细线，逐段给出；CBTC 画面为锁闭区段整段'), sw(hex(C.routeGuide), '引导进路'),
+          sw(hex(C.trackFree), '空闲'), sw(hex(C.routeSet), '进路：TACS 画面为列车前方细线，逐段给出；CBTC 画面为各车到下一停车点的进路，整区段；没有车接近的自动通过进路画成空闲'), sw(hex(C.routeGuide), '引导进路'),
           sw(hex(C.occupied), '占用：TACS 画面按列车实际位置，非通信车（计轴）整区段；CBTC 画面为 CBTC 列车占用，整区段'), sw(hex(C.disturbed), 'TACS 画面：故障占用（闪烁）'),
           sw(hex(C.cbtcFree), 'CBTC 画面：空闲'), sw(hex(C.cbtcAxleOcc), 'CBTC 画面：非 CBTC 列车占用或计轴故障'), sw(hex(C.cbtcPreset), 'CBTC 画面：计轴预复位'),
           sw(hex(C.preset), 'TACS 画面：预复位待压道（闪烁）；临时限速（黄色虚线）'), sw(hex(C.blocked), '封锁 / 施工封锁（紫色斜线）'), sw(hex(C.env), '大风/暴雨限速（蓝色虚线）')),

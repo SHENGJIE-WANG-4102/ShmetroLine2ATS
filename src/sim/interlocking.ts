@@ -6,7 +6,7 @@ import type { Sim } from './engine';
 import type { ActiveRoute, Train } from './model';
 import { withdrawAuthority, rescueRouteReady, retreatRouteBlocker } from './movement';
 import { checkArsCancellation } from './invariants';
-import { safeWaitingPoint } from './topology';
+import { safeWaitingPoint, chainAhead, travelDirection } from './topology';
 import { LINE } from '../data/current';
 
 export const SWITCH_TIME = 5; // s, point machine throw time (approx)
@@ -44,6 +44,18 @@ export function bindRouteApproach(sim: Sim, rid: number, train: number) {
   const task = tr.tasks[tr.phase === 'reversing' ? 1 : 0];
   ar.directionPullout = tr.phase === 'reversing' || ['manual', 'depart'].includes(tr.tbStage);
   ar.directionGoal = task?.k === 'stop' ? task.berth : -1;
+}
+
+/** Whether section `s` of an active route is still on a train's way (CBTC 画面只画各车自己的进路, D246):
+ * a one-shot or manual route belongs to the train it was set for and is released behind it; an
+ * automatic (fleeting) route stays locked between trains, so only the part its bound approaching
+ * train (`directionTrain`, set by ARS) has not yet passed counts. Display only. */
+export function routeSectionClaimed(sim: Sim, ar: ActiveRoute, s: number): boolean {
+  if (!ar.fleeting) return true;
+  const tr = sim.trains.get(ar.directionTrain ?? -1);
+  if (!tr) return false;
+  const sec = sim.topo.sections[s], dir = travelDirection(sim.topo, tr), here = sim.trainChain(tr);
+  return [sec.chainFrom, sec.chainTo].some(c => (chainAhead(dir, here, c) ?? 0) > 0);
 }
 
 function reverseIntervalApproach(sim: Sim, rid: number, train?: number) {

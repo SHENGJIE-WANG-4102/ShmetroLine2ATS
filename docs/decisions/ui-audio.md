@@ -432,6 +432,7 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 定了什么：
   - 设置 → ATS 画面切换，总览和车站图一起变，选择记在本机（`atsStyle`）。默认 TACS，原样不变。
   - CBTC 占用画面：信号机、道岔、站台、车头和车次窗沿用卡斯柯 TACS；轨道区段按联锁状态整段、常亮着色，颜色取交通运输部《城市轨道交通信号系统运营技术规范（试行）》（交办运〔2022〕1 号）附录 B.2.3 表 3：空闲蓝（33,150,243），CBTC 列车占用红，非 CBTC 列车占用或区段故障粉（224,64,251），计轴预复位湖蓝（24,225,255，规范是外包线，这里整段填色）。进路锁闭按用户决定（2026-11-30）用绿，不用规范的白，和 TACS 的绿色进路一致；引导进路白。不画列车实际位置的红条，也不画车头前方的细线进路。
+  - CBTC 画面的绿色只画列车自己的进路（用户决定，2026-11-30）：一次性进路和人工进路照常整段绿；自动通过进路（fleeting）在两列车之间一直锁着，只有 ARS 绑定的接近列车（`directionTrain`）还没走过的区段画绿，其余画空闲蓝。ARS 本来就只给每列车排到下一停车点（始端信号 1500 m 内触发），所以每列车前方是一段到下一站的绿。快照新增 `SEC.CLAIM`，由 `interlocking.ts` `routeSectionClaimed` 判定，只给界面用，联锁和 ARS 不读。
   - TACS 画面不变：故障占用、预复位闪烁。
   - 区段颜色只在一处定：`theme.ts` `sectionColour`。
 - 依据和【假设】：卡斯柯自己的 CBTC 画面颜色没查到；上海 DG/TJ08-2130-2013（CBTC ATS 技术规程）4.7.3 只规定报警颜色，不管区段颜色。【假设】卡斯柯 CBTC 画面符合交通部这份规范。能推翻它的证据：卡斯柯 CBTC 线路（2、10、12、13、15–18 号线）调度大屏照片。
@@ -439,4 +440,5 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 被推翻：本条最初（同日）用粉紫画通信车占用、红画计轴占用，和规范正好相反，已改。
 - 顺带修：开发服务器启动后一直不响应（`main.ts` 请求 5 分钟无返回）。Vite 的依赖扫描和文件监视覆盖了整个仓库，包括 `.claude/worktrees/` 下的几份完整检出和 `work/` 探针输出。`vite.config.ts` 只扫 `index.html`，不监视 `.claude/`、`work/`、`reference/`；改后 `main.ts` 3 ms 返回。
 - 验证：车站图（真如）和总览（ZC3）两种画面都截图看过，图例跟着变。`tests/ats-style.test.ts`：两种风格的区段颜色规则。
-- 改动的公共文件：`src/ui/theme.ts`、`src/ui/store.ts`、`src/ui/trackview.ts`、`src/ui/header.ts`、`src/ui/app.ts`、`src/ui/help.ts`、`vite.config.ts`。只改前端，运行图和运行时不变。
+- 没做（留到以后改运行逻辑时一起做，用户决定 2026-11-30）：进路终点后的保护区段（黄色）。
+- 改动的公共文件：`src/ui/theme.ts`、`src/ui/store.ts`、`src/ui/trackview.ts`、`src/ui/header.ts`、`src/ui/app.ts`、`src/ui/help.ts`、`vite.config.ts`；`src/sim/model.ts`（`SEC.CLAIM`）、`src/sim/engine.ts`（快照）、`src/sim/interlocking.ts`（`routeSectionClaimed`），这三处只给界面显示用。运行图和运行时不变。

@@ -19,7 +19,7 @@ import type {
 } from './model';
 import { SEC, SW, SIGF, PLT, SIG_ASPECT, TDT_OFF_AFTER_DEPART_S } from './model';
 import {
-  computeOccupancy, updateInterlocking, trySetRoute, cancelRoute, moveSwitch, sectionUnlock, signalPassed, type CmdResult,
+  computeOccupancy, updateInterlocking, routeSectionClaimed, trySetRoute, cancelRoute, moveSwitch, sectionUnlock, signalPassed, type CmdResult,
 } from './interlocking';
 import { updateTrainMotion, indexBodies, refreshAuthority, withdrawAuthority } from './movement';
 import {
@@ -747,6 +747,7 @@ export class Sim {
         if (ar?.fleeting) f |= SEC.ROUTEFLEET;
         if (ar?.manual) f |= SEC.ROUTEMAN;
         if (ar?.guide) f |= SEC.GUIDE;
+        if (ar && routeSectionClaimed(this, ar, i)) f |= SEC.CLAIM;
       }
       if (s.disturbed) f |= SEC.DIST;
       if (s.preset) f |= SEC.PRESET;
