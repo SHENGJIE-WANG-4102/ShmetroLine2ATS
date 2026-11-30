@@ -20,7 +20,7 @@ const back = (v: number) => Number.isFinite(v) && v > 0 ? v - DAY_S : v;
 /** Carry every session setting through one shared config, then refresh the date. */
 export function nextOperatingConfig(sim: Sim): SimConfig {
   const date=parseIso(sim.config.date!); date.setDate(date.getDate()+1);
-  const {scenario: _scenario,...config}=sim.config;
+  const {scenario: _scenario,historySeed: _history,...config}=sim.config;
   return {...config,date:isoDate(date),dateLabel:dateLabel(date,false),dayType:dayTypeOf(date,false),
     depotStock: availableStock(sim, dayNumber(sim.config) + 1),
     startTime:4*3600,seed:sim.config.seed+1,autoRadio:sim.autoRadio,randomFaults:sim.randomLevel,driveMode:sim.atoLine?'ATO':'DTO'};

@@ -20,6 +20,7 @@ import { OTHER_LAST_TRAINS } from '../data/current';
 import { parseIso } from './calendar';
 import { trainLabel } from './ats';
 import { effectiveStops } from './timetable';
+import { daySeed } from './dayRandom';
 
 const DIR_NAME: Record<TrackDir, string> = { DN: DIRECTIONS.DN.label, UP: DIRECTIONS.UP.label };
 
@@ -32,7 +33,7 @@ export function initConnections(sim: Sim) {
   sim.connections = [];
   const date = sim.config.date ? parseIso(sim.config.date) : null;
   const friSat = !!date && (date.getDay() === 5 || date.getDay() === 6);
-  let seed = (sim.config.seed ^ 0x1a57c0de) >>> 0;
+  let seed = (daySeed(sim.config) ^ 0x1a57c0de) >>> 0;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const trips = sim.plan.trips.filter((t) => t.revenue);
   for (const e of OTHER_LAST_TRAINS) {

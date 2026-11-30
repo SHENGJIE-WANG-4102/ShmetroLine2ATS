@@ -12,11 +12,12 @@ import { sourceDepartureAt } from './resourceArbitration';
 
 export const crewLabel = () => OPERATIONS.uto?.crewLabel ?? '司机';
 import {nextUtoAction, utoActions, UTO_ACTION_LABELS as LABELS} from './utoActions';
+import { daySeed } from './dayRandom';
 export {nextUtoAction} from './utoActions';
 export function utoBusy(tr: Train): boolean { return !!tr.uto && tr.uto.stage !== 'manual'; }
 /** A simulated attendant keeps the same manual cab and dispatch permissions as a player. */
 export function computerCrew(tr: Train): boolean { return tr.manual && tr.uto?.computer === true && tr.uto.stage === 'manual'; }
-const takeoverDay = (sim: Sim): string => sim.config.date ?? `seed:${sim.config.seed}`;
+const takeoverDay = (sim: Sim): string => sim.config.date ?? `seed:${daySeed(sim.config)}`;
 const FAM_FAULT = '车载全自动功能故障';
 /** 用户决定（2026-11-15）：降级次序各线通用，FAM/DTO → ATO → ATPM。An attendant takes the cab
  * by the same procedure for ATO (AM) as for ATPM (CM). */
@@ -184,7 +185,7 @@ function crewTick(sim:Sim,tr:Train) {
 function randomTakeoverDue(sim:Sim,tr:Train):boolean {
   const rule=OPERATIONS.uto!;
   const date=Number((sim.config.date??'').replaceAll('-',''));
-  let seed=(sim.config.seed^date)>>>0;
+  let seed=(daySeed(sim.config)^date)>>>0;
   const vehicles=[...sim.vehicles.keys()].sort();
   for(let i=vehicles.length-1;i>0;i--){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const j=seed%(i+1);[vehicles[i],vehicles[j]]=[vehicles[j],vehicles[i]];}
   const index=vehicles.slice(0,rule.randomTakeoversPerDay).indexOf(tr.vehicle);

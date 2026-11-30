@@ -909,7 +909,7 @@ export function updateTrainMotion(sim: Sim, tr: Train, dt: number) {
     &&scan.stopDist<100&&scan.stopDist>10&&tr.atoStopBiasBerth!==approach.berth) {
     tr.atoStopBiasBerth=approach.berth;
     // 独立的确定性抽样（种子、车、停车位、时刻），不消耗 sim.rng，免得一次对标改动其他随机事件的序列
-    const u=(k:number)=>{let h=(sim.config.seed^Math.imul(tr.id+1,0x9e3779b1)^Math.imul(approach.berth+1,0x85ebca6b)^Math.imul(Math.floor(sim.t)+k,0xc2b2ae35))>>>0;
+    const u=(k:number)=>{let h=(sim.streamSeed()^Math.imul(tr.id+1,0x9e3779b1)^Math.imul(approach.berth+1,0x85ebca6b)^Math.imul(Math.floor(sim.t)+k,0xc2b2ae35))>>>0;
       h=Math.imul(h^h>>>16,0x7feb352d);h=Math.imul(h^h>>>15,0x846ca68b);return ((h^h>>>16)>>>0)/4294967296;};
     const over=u(0)<accuracy.overshootShare, size=accuracy.maxM*(.05+.85*u(7919));
     tr.atoStopBias=over?size:-size;

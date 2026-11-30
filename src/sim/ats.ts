@@ -841,7 +841,7 @@ export function updateTrainTasks(sim: Sim, tr: Train, dt = 0.1) {
     // releases early, and ATS spends that gain in the next section.
     const closeExtra = ps.psd === 'bypass' ? BYPASS_EXTRA : ps.psdLinkFault || ps.psd === 'pslOpen' ? PSL_EXTRA : 0;
     // driverCloseRule: the driver closes at a drawn countdown remaining (zero = dwellUntil less its mean lead)
-    const draw = driverCloseDraw(sim.config.seed, tr.id, tr.arrivedAt);
+    const draw = driverCloseDraw(sim.streamSeed(), tr.id, tr.arrivedAt);
     const closeAt = draw ? Math.max(tr.dwellUntil - COUNTDOWN_LEAD_S - draw.remainingS, tr.depReadyAt - driverDepartureDelayS(draw)) - closeExtra
       : Math.max(tr.dwellUntil - plannedCloseBudget() - closeExtra,
         tr.depReadyAt - DOOR_CLOSE_S - meanRange(OPERATIONS.autoStartDelay) - closeExtra);
@@ -1338,7 +1338,7 @@ export function driverDoor(sim: Sim, tr: Train, side: DoorSide): { ok: boolean; 
     const extra = closeDoors(sim, tr, p);
     if (extra < 0) return { ok: false, msg: '站台门无法关闭锁紧，等待车站处理（互锁解除）' };
     // driverCloseRule: the simulated driver leaves a drawn time after the lamp, which lights after the doors lock
-    const draw = simulatedAmDriver(tr) && st ? driverCloseDraw(sim.config.seed, tr.id, tr.arrivedAt) : undefined;
+    const draw = simulatedAmDriver(tr) && st ? driverCloseDraw(sim.streamSeed(), tr.id, tr.arrivedAt) : undefined;
     setDepartureReadyAt(tr, Math.max(sim.t + DOOR_CLOSE_S + extra,simulatedAmDriver(tr)?tr.autoStartAt??0:0,
       draw ? sim.t + extra + driverDepartureDelayS(draw) : 0));
     if ((tr.manual || tr.atoDriver) && st)

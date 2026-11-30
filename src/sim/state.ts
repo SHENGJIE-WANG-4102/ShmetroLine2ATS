@@ -44,7 +44,7 @@ export const CLONED = [
 
 export const SCALARS = [
   'ridershipTarget', 'instructorFired', 'dailyEvaluationEnded', 'passengerScale', 'nextTrainId', 'nextFaultId', 'passengersServed', 'passengersCleared', 'passengersStranded', 'depTotal', 'depOnTime', 'tripsDone',
-  'nextCallId', 'autoRadio', 'autoDispatch', 'atoLine', 'scenarioFired', 'holidayFired', 'runLevel', 'randomLevel', 'nextRandomAt', 'nextBookmarkId', 'planRev',
+  'nextCallId', 'autoRadio', 'autoDispatch', 'atoLine', 'scenarioFired', 'holidayFired', 'runLevel', 'randomLevel', 'nextRandomAt', 'nextBookmarkId', 'planRev', 'historyActive',
 ] as const satisfies readonly SimField[];
 type CheckpointField = (typeof CLONED)[number] | (typeof SCALARS)[number];
 
@@ -112,6 +112,7 @@ export const DAY_STATE: Record<CheckpointField, 'carry' | 'daily'> = {
   nextRandomAt: 'daily',
   nextBookmarkId: 'carry',
   planRev: 'daily',
+  historyActive: 'daily', // D248: only the opening day (from a launch) has a history seed
 };
 
 /**

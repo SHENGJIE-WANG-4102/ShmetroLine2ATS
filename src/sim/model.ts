@@ -718,7 +718,12 @@ export interface SimConfig {
   /** ISO date of the operating day (YYYY-MM-DD), used for the day rollover */
   date?: string;
   startTime: number;
+  /** The session's randomness from startTime on. */
   seed: number;
+  /** Seed of the day itself and of its history before startTime (warm-up),
+   * fixed for the date so the warm-up is shared between launches (D248).
+   * Absent: `seed` is used throughout, as before. */
+  historySeed?: number;
   /** answer radio calls automatically with their default response (headless runs) */
   autoRadio?: boolean;
   /** automatic dispatcher works the fault recovery procedures (soak / probe runs) */

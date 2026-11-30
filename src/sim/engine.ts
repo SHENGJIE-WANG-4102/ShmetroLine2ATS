@@ -53,6 +53,7 @@ import { validateCommand } from './commands';
 import { preparePlan } from './planning';
 import { cmdStandbyRelief, standbyTick } from './duty/live';
 import type { RecordedInput } from './diagnostics';
+import { daySeed } from './dayRandom';
 
 export const FIXED_DT = 0.1;
 /** acceleration limit while a CM / RM train runs (see Sim.speedCap) */
@@ -125,6 +126,9 @@ export class Sim {
   depOnTime = 0;
   tripsDone = 0;
   rngState = 0;
+  /** Before startTime the day runs on config.historySeed; endHistory switches
+   * to the session seed once (D248). */
+  historyActive = false;
   rng = (): number => {
     this.rngState = (this.rngState + 0x6d2b79f5) >>> 0;
     let t = this.rngState;
@@ -223,9 +227,11 @@ export class Sim {
     this.topo = sharedTopo;
     this.rt = sharedRt!;
     this.routeTable = sharedTable!;
-    this.rngState = config.seed >>> 0;
-    this.ridershipTarget = drawDailyRidership(config.dayType,config.seed);
-    this.instructorSchedule = config.scenario ? [] : scheduleInstructorEvents(config.seed,config.startTime,config.instructorEvents??[]);
+    this.historyActive = config.historySeed !== undefined && !from && !config.scenario;
+    this.rngState = this.streamSeed() >>> 0;
+    this.ridershipTarget = drawDailyRidership(config.dayType,daySeed(config));
+    // with a history seed the session's own events are drawn when it begins (endHistory)
+    this.instructorSchedule = config.scenario || this.historyActive ? [] : scheduleInstructorEvents(config.seed,config.startTime,config.instructorEvents??[]);
     this.autoRadio = config.autoRadio ?? true;
     this.autoDispatch = config.autoDispatch ?? false;
     this.metrics = newMetrics(config.startTime);
@@ -270,7 +276,7 @@ export class Sim {
     // night possessions use their own random stream so the passenger model is unaffected
     {
       const keep = this.rngState;
-      this.rngState = (config.seed ^ 0x5eed1234) >>> 0;
+      this.rngState = (daySeed(config) ^ 0x5eed1234) >>> 0;
       initPossessions(this, carried);
       this.rngState = keep;
     }
@@ -284,12 +290,32 @@ export class Sim {
     this.log('I', '系统', `ATS 启动：${config.dateLabel}（${config.dayType === 'weekday' ? '工作日' : '双休日/节假日'}运行图，计划车次 ${this.plan.trips.length}，最大上线 ${this.plan.fleetPeak} 列）`);
     if (!from) for (const p of this.possessions) if (p.state === 'active') this.log('B', '施工', `${p.name} 施工封锁中（计划 ${String(Math.floor(p.to / 3600)).padStart(2, '0')}:${String(Math.floor((p.to % 3600) / 60)).padStart(2, '0')} 销点）`, { key: `poss-${p.id}` });
     this.log('I','客流',`当日客流目标 ${this.ridershipTarget.toLocaleString('zh-CN')} 人次`);
-    if (config.randomFaults) setRandomFaults(this, config.randomFaults);
+    if (config.randomFaults && !this.historyActive) setRandomFaults(this, config.randomFaults);
     initConnections(this);
     utoFleetTick(this);
     arbitrateResources(this);
     spawnDue(this);
     if (from) this.startState = capture(this);
+  }
+
+  /** Seed of the per-event draws and of Sim.rng(): the day's history seed
+   * until startTime, the session's seed after it (D248). */
+  streamSeed(): number {
+    return this.historyActive ? this.config.historySeed! : this.config.seed;
+  }
+
+  /** startTime reached: the session's own randomness begins. Everything that
+   * depends on the session (seed, start time, selected faults) is applied here,
+   * so the history before it is the same for every launch of the day and a
+   * warm-up checkpoint can be shared between them. */
+  private endHistory() {
+    const config = this.config;
+    this.historyActive = false;
+    this.rngState = config.seed >>> 0;
+    this.metrics.since = config.startTime;
+    this.instructorSchedule = scheduleInstructorEvents(config.seed, config.startTime, config.instructorEvents ?? []);
+    this.instructorFired = 0;
+    if (config.randomFaults) setRandomFaults(this, config.randomFaults);
   }
 
   bookmark(label: string, auto: boolean): Bookmark {
@@ -380,6 +406,7 @@ export class Sim {
   // ------------------------------------------------------------ stepping
 
   step(dt = FIXED_DT) {
+    if (this.historyActive && this.t >= this.config.startTime - 1e-6) this.endHistory();
     if (this.config.scenario && !this.scenario && this.t >= this.config.startTime - 1e-6) startScenario(this, this.config.scenario);
     this.t += dt;
     doorMotionTick(this);

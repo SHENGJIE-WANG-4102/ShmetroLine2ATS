@@ -352,7 +352,7 @@ validate-plan两日型、firstlast、gaode-compare的完整输出与基线逐字
 **测量**（`work/perf/bisect.log`，04:00→06:30 单线程推进，tsx；机器负载不同，数字只比相对大小）：
 - 推进时间：12dd2e9（10-20）7.4 s → 85bb963 11.0 s → **13b6dbc（D135 ATO 区间改牵引—保持—惰行—制动）27.8 s** → 444368d 31.7 s → bd79eeb（D185）20.7 s。主要一跳是 D135 的区间运行计划。
 - 建图时间（`new Sim`）：D184 之前约 2.4 s，D184 之后约 5.0 s，多出来的主要是车底运用找回段路（`retire`→回段→`fitAfter`）。
-- 预热检查点缓存的键里有随机种子，正常启动每次都换种子，所以基本不会命中；用户决定保留随机种子（选 A），不改成固定种子缓存。预热中保存检查点合计约 0.7 s，不是问题。
+- 预热检查点缓存的键里有随机种子，正常启动每次都换种子，所以基本不会命中；用户决定保留随机种子（选 A），不改成固定种子缓存。（部分被 D248 取代：开始时刻后仍随机，开始前的历史改用当天固定种子。）预热中保存检查点合计约 0.7 s，不是问题。
 
 **改**：剖析（`--cpu-prof`，esbuild 打包后跑，和发布版 worker 一致）里最大一块是 `originPrecedence` 每一步对每条已排进路都调 `approachLocked`，而它要算每列接近车的制动距离（`committedTrain`）。
 - `originPrecedence`：只在进路经过的站台真有等着入场的车时才查接近锁闭；
@@ -456,3 +456,22 @@ validate-plan两日型、firstlast、gaode-compare的完整输出与基线逐字
 - 依据：用户决定，2026-11-30。全网配线图上，虹桥2号航站楼 2 号线往东的正线北侧是岛式站台（2 号线），南侧是和 10 号线共用的站台。车内广播原来已按实录报「两侧开门」，但只是音频标签；现在改为从 `doubleSided` 推出，`onboardbank.ts` 里这个站的特例删掉了。
 - 画面：线路图在这条正线外侧多画一块侧式站台，靠轨道一边同样画站台门状态（两侧共用这个站台的站台门状态）。停车画面一次只能画一侧，两侧开门时画左侧（岛式那侧）。
 - 公共文件：`src/data/types.ts`、`src/sim/topology.ts`、`src/sim/model.ts`（新类型 `DoorSide`）、`src/sim/ats.ts`、`src/sim/commands.ts`、`src/sim/engine.ts`、`src/ui/trackview.ts`、`src/ui/stopview.ts`；测试 `tests/driver.test.ts`。其他线路没填 `doubleSided`，运行图和行为都不变。
+
+## D248 启动预热：开始前的历史用当天固定种子，预热检查点每 30 分钟一档、跨启动复用；固定基准脚本（2026-12-01）
+
+- 起因：用户嫌预热和压测慢，问要不要换 Rust（`D:\DSH\ATS_Rust` 一版移植，早高峰卡死、速度和 TS 相当，不继续）。剖析（esbuild 打包，工作日 04:00→08:00）：逐步仿真约 50 s，分散在车载移动、每秒逻辑、资源仲裁、安全检查、联锁等几十处，没有单一热点；前方扫描每步都要读前车位置，结果不能跨步复用，逐位不变的微调整体只能省 5–10%，这次不做。真正让启动慢的是缓存从不命中：每次启动换随机种子，D186 的预热键里又有种子和开始时刻。
+- 定了什么（用户 2026-12-01 同意；部分取代 D186「保留随机种子、不改成固定种子缓存」：开始时刻之后仍随机）：
+  - `SimConfig.historySeed`：当天自己的种子，由日期和日型算出（`historySeedOf`）。worker 在非教学场景、有日期时自动填上；回放和诊断从 config 里原样读，不现算。没有它时全天照旧用 `seed`，行为和以前逐位一致（测试、压测都不带）。
+  - 开始前（`Sim.historyActive`）一切随机都走历史种子；跨过开始时刻那一步 `endHistory` 一次性切换：`rngState` 用会话种子重播种，按会话种子和开始时刻排教员事件、随机故障，`metrics.since` 设为开始时刻。所以开始前的状态和会话种子、开始时刻、选的故障都无关。
+  - 当天的抽样（全天客流目标、车辆顺序、夜间施工、换乘接驳客流、全自动接管抽样）用 `daySeed` = 历史种子，全天不变。【用户可见】同一天、同样选项启动，开始前那段历史每次一样，全天客流目标也一样；开始后照旧随机。
+  - 次日（`nextOperatingConfig`）去掉 `historySeed`，种子照旧 `seed+1`。`historyActive` 归入 `DAY_STATE`（daily）。
+  - 预热缓存（`warmupCache.ts`）：有历史种子时键去掉 `seed`、`startTime`、`randomFaults`、`instructorEvents`，保留其余（自动应答、驾驶模式、存车等会影响开始前）。预热路上每 30 分钟（`WARMUP_SLOT`）和开始时刻各存一档；启动时取不晚于开始时刻的最近一档接着补跑。IndexedDB 按配置分组，最多留两组（`idbStore.ts` 新增 `readLatestInGroup`/`writeInGroup`）。每档 2.6–9 MB（06:00–22:00，后期主要是运行图曲线），存一档序列化约 20 ms。
+  - `scripts/bench.ts`：固定基准，按半小时打印进程 CPU 时间（不用墙钟，机器是共用的）和全部状态的哈希；纯优化要求哈希不变。手动跑，不进 `npm test`。
+- 验证：
+  - 不带历史种子：主线代码和本改动各跑 `bench`（04:00→10:00，工作日、双休日），每半小时状态哈希全部一致（比较时去掉新字段 `historyActive`），CPU 89.7 s / 90.3 s。
+  - `tests/warmup-history.test.ts`：另一次启动（别的会话种子、开始时刻 05:30、随机故障 2 级）存下的 05:00 档，装进开始时刻 05:45 的启动，跑到 05:45 和 06:00 与从 04:00 冷启动逐位一致；开始时刻一过会话种子接管；次日不带历史种子。
+  - 浏览器（开发版）：首次 07:00 启动 21.4 s；换会话种子 06:10 启动 2.7 s（06:00 档），07:25 启动 7.6 s（07:00 档补跑 25 分钟高峰）；运行图曲线跨档连续。
+  - 整天加跨日探针（`work/perf/history-day.ts`，带历史种子、随机故障、全部教员事件，工作日 09:00 开始、双休日 14:00 开始，跑完当天、翻日、跑到次日 12:00）：两例都 0 完整性违例；分别在 09:00、14:00 切换，教员事件排 20、19 条，随机故障各触发 8 次；次日不带历史种子。
+- 公共文件：`src/sim/model.ts`、`src/sim/engine.ts`、`src/sim/state.ts`、`src/sim/dayRandom.ts`、`src/sim/ats.ts`、`src/sim/movement.ts`、`src/sim/connections.ts`、`src/sim/yard.ts`、`src/sim/uto.ts`、`src/sim/operatingDay.ts`、`src/sim/worker.ts`、`src/sim/warmupCache.ts`、`src/sim/idbStore.ts`、`scripts/bench.ts`（新）；测试 `tests/warmup-history.test.ts`（新）、`tests/round3.test.ts`、`tests/worker-command-replay.test.ts`。
+- 顺带：`worker-command-replay` 两处早已失败，都是测试跟不上：假 `self` 缺 `addEventListener`；快进在人工调度时会记「自动调度 开/关」（用户决定 2026-11-15），这算调度员介入、丢弃回放里未执行的操作，测试改用 `autoDispatch: true`，回到它要验证的原因码回放。
+- 没做：打包时预跑检查点（新 exe 第一次启动仍要从头预热一次）；压测从检查点开跑、esbuild 打包、多开几路（用户：等压测时再做）；多速率步进。

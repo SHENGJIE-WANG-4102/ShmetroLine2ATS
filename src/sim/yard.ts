@@ -4,6 +4,7 @@ import type { Block, SimConfig, VehicleRecord, YardState } from './model';
 import type { Topology } from './topology';
 import { FLEET, LINE_INFO, OPERATIONS, unattended } from '../data/current';
 import { depotMoves, yardNeed } from './timetable';
+import { daySeed } from './dayRandom';
 
 export type FleetState = Pick<Sim, 'topo' | 'plan' | 'yards' | 'vehicles' | 'depotStock' | 'config' | 't'> & Pick<Sim, 'log'>;
 const RULE = OPERATIONS.maintenance;
@@ -30,7 +31,7 @@ export function yardCount(y: YardState): number { return y.tracks.reduce((n, t) 
 /** Own seeded stream: initialization/migration must not consume passenger or fault randomness. */
 export function initVehicles(sim: FleetState, opening = false) {
   const today = dayNumber(sim.config);
-  let seed = sim.config.seed >>> 0;
+  let seed = daySeed(sim.config) >>> 0;
   const shuffled = FLEET.map(v => v.no);
   for (let i = shuffled.length - 1; i > 0; i--) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;

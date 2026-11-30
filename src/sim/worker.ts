@@ -8,11 +8,11 @@
 import { Sim, FIXED_DT } from './engine';
 import type { Command, FromWorker, ToWorker, SimConfig } from './model';
 import { nextOperatingConfig, unfinishedAtRollover } from './operatingDay';
-import { OPERATING_DAY } from './dayRandom';
+import { OPERATING_DAY, historySeedOf } from './dayRandom';
 import { capture, restore, type Checkpoint } from './state';
 import { applyInput, checkpointDroppedAfterRunUp, compactCheckpoints, exportDiagnostics, stringifyDiagnostics, type RecordedInput } from './diagnostics';
 import { preparePlan } from './planning';
-import { captureWarmup, readWarmup, restoreWarmup, warmupKey, writeWarmup } from './warmupCache';
+import { captureWarmup, readWarmup, restoreWarmup, warmupKey, warmupSlots, writeWarmup } from './warmupCache';
 import { buildKey, loadBuild, saveBuild } from './buildCache';
 
 // Vite includes source text as build inputs. Any simulation/data change
@@ -86,6 +86,9 @@ async function start(raw: SimConfig) {
   const generation = ++starting;
   initializing = true;
   const config: SimConfig = { ...raw, startTime: dayTime(raw.startTime) ?? DAY_FIRST, seed: Number.isFinite(raw.seed) ? raw.seed : 1 };
+  // D248: the day's history before the start time is the same for every launch
+  // (a replayed or restarted config keeps the one it already has)
+  if (config.historySeed === undefined && !config.scenario && config.date) config.historySeed = historySeedOf(config.date, config.dayType);
   phase('diagram');
   await buildIdReady;
   if (buildId) await loadBuild(buildId);
@@ -107,15 +110,20 @@ async function start(raw: SimConfig) {
     phase('cache');
     let key: string | undefined;
     try { key = await warmupKey(config, sim.plan, sources); } catch { /* Normal warm-up below. */ }
-    const cached = key ? await readWarmup(key) : null;
+    const cached = key ? await readWarmup(key, config) : null;
     if (generation !== starting) return;
-    if (cached && Math.abs(cached.t - config.startTime) < FIXED_DT + 1e-6) {
+    if (cached && cached.t <= config.startTime + FIXED_DT) {
       try { restoreWarmup(sim, cached); } catch { sim = new Sim(config); }
     }
     if (sim.t < config.startTime) {
       phase('warmup');
-      runUntil(config.startTime, true);
-      if (key) void writeWarmup(key, captureWarmup(sim));
+      const slots = warmupSlots(config, sim.t, config.startTime);
+      runUntil(config.startTime, true, false, () => {
+        if (key && slots.length && sim!.t >= slots[0] - 1e-6) {
+          while (slots.length && sim!.t >= slots[0] - 1e-6) slots.shift();
+          void writeWarmup(key, captureWarmup(sim!));
+        }
+      });
     }
   }
   sim.pisStation = wantPis;
@@ -195,7 +203,7 @@ function stepOnce(keepCheckpoints = true, runUpTo?: number) {
   }
 }
 
-function runUntil(to: number, initial = false, stopOnCap = false) {
+function runUntil(to: number, initial = false, stopOnCap = false, onStep?: () => void) {
   const target = dayTime(to);
   if (!sim || target === null) return;
   jumping = true;
@@ -207,6 +215,7 @@ function runUntil(to: number, initial = false, stopOnCap = false) {
       break;
     }
     stepOnce(true, initial ? target : undefined);
+    onStep?.();
     if (performance.now() - lastProgress > 200) {
       lastProgress = performance.now();
       post({ type: 'progress', t: sim.t, target });

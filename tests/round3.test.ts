@@ -157,8 +157,16 @@ describe('optional persistent warm-up cache',()=>{
     const plan=structuredClone(sim.plan);plan.trips[0].stops[0].dep++;
     expect(await warmupKey(config,plan,source)).not.toBe(key);
   });
+  it('with a history seed one key serves every session of the day (D248)',async()=>{
+    const sim=create(),config={...sim.config,historySeed:11},source={'engine.ts':'v1'};
+    const key=await warmupKey(config,sim.plan,source);
+    for(const same of [{...config,seed:2},{...config,startTime:H(7,40)},{...config,randomFaults:2},{...config,instructorEvents:['x']}])
+      expect(await warmupKey(same,sim.plan,source)).toBe(key);
+    for(const changed of [{...config,historySeed:12},{...config,autoRadio:false},{...config,driveMode:'ATO' as const},{...config,depotStock:[1,2]}])
+      expect(await warmupKey(changed,sim.plan,source)).not.toBe(key);
+  });
   it('falls back cleanly when IndexedDB is unavailable',async()=>{
-    expect(await readWarmup('unavailable')).toBeNull();
+    expect(await readWarmup('unavailable',create().config)).toBeNull();
     await expect(writeWarmup('unavailable',{} as Checkpoint)).resolves.toBeUndefined();
   });
 });

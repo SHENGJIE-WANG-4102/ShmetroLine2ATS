@@ -7,7 +7,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules()
 describe('worker command diagnostics and rewind', () => {
   it('exports the recorded reason and checks it on rewind without duplicating input', async () => {
     const messages: FromWorker[] = [];
-    const worker = { onmessage: (_event: { data: ToWorker }) => {}, postMessage: (m: FromWorker) => messages.push(structuredClone(m)) };
+    const worker = { onmessage: (_event: { data: ToWorker }) => {}, postMessage: (m: FromWorker) => messages.push(structuredClone(m)), addEventListener: () => {} };
     vi.stubGlobal('self', worker);
     vi.spyOn(globalThis, 'setInterval').mockImplementation(() => 0 as unknown as ReturnType<typeof setInterval>);
     const original = Sim.prototype.command;
@@ -23,7 +23,9 @@ describe('worker command diagnostics and rewind', () => {
     });
     await import('../src/sim/worker');
     const send = (data: ToWorker) => worker.onmessage({ data });
-    send({ type: 'init', config: { dayType: 'weekday', dateLabel: 'worker reason', startTime: 14400, seed: 19 } });
+    // autoDispatch: a jump with manual dispatch logs dispatchAuto on/off (2026-11-15),
+    // which takes over a replay; this test replays a recorded reason, not a takeover
+    send({ type: 'init', config: { dayType: 'weekday', dateLabel: 'worker reason', startTime: 14400, seed: 19, autoDispatch: true } });
     await vi.waitFor(() => expect(messages.some(m => m.type === 'ready')).toBe(true));
     send({ type: 'cmd', id: 1, cmd: { c: 'bookmark', label: 'reason' } });
     send({ type: 'diagnostics' });
