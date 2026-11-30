@@ -71,7 +71,7 @@ export function validateCommand(sim: Sim, cmd: Command): string | null {
   if(cmd.c==='dmiAck'&&(typeof cmd.message!=='string'||!Number.isFinite(cmd.at)))return '无效车载告警';
   if (cmd.c === 'reverser' && ![-1, 0, 1].includes(cmd.position)) return '无效换向器位置';
   if (cmd.c === 'atoButton' && (!['f', 'g'].includes(cmd.button) || typeof cmd.down !== 'boolean')) return '无效ATO启动按钮';
-  if (cmd.c === 'door' && !['L', 'R'].includes(cmd.side)) return '无效车门侧';
+  if (cmd.c === 'door' && !['L', 'R', 'B'].includes(cmd.side)) return '无效车门侧';
   if (cmd.c === 'randomFaults' && ![0, 1, 2, 3].includes(cmd.level)) return '故障等级须为0–3';
   if (cmd.c === 'runLevel' && ![0, 1, 2, 3].includes(cmd.level)) return '运行等级须为按图(0)或1–3';
   if (cmd.c === 'env' && cmd.wind !== undefined && cmd.wind !== 0 && !WEATHER_RULES.wind.some(rule => rule.level === cmd.wind)) return '无效大风等级';

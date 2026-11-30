@@ -11,7 +11,7 @@ import {classify,HALT} from '../src/sim/halt';
 import {DOOR_CLOSE_S} from '../src/sim/calibration';
 import {sectionCruise,sectionPlan,computeRunTimes} from '../src/sim/dynamics';
 import {closeDoors} from '../src/sim/psd';
-import {OPERATIONS} from '../src/data/current';
+import {OPERATIONS,STATIONS} from '../src/data/current';
 import {setMode,turnbackDwell} from '../src/sim/onboard';
 import {checkSafety} from '../src/sim/invariants';
 import {driveOverrun,reverseToMark} from './helpers/driver-approach';
@@ -19,20 +19,31 @@ import {stopError,advance,sectionBudget} from '../src/sim/movement';
 import {LEVEL_LATE} from '../src/sim/energy';
 import { fixtureTrain } from './helpers/fixture-train';
 const make=()=>new Sim({dayType:'weekday',date:'2026-10-22',dateLabel:'driver',startTime:14400,seed:7,noPossessions:true,autoRadio:false});
-function fixture(){
- const s=make(),t=fixtureTrain(s),b=s.topo.berths[platformBerth(s.topo,12,'DN')];
+function fixture(st=12){
+ const s=make(),t=fixtureTrain(s),b=s.topo.berths[platformBerth(s.topo,st,'DN')];
  for(const other of [...s.trainList])if(other!==t)s.removeTrain(other);
  Object.assign(t,{link:b.link,off:b.offset,dir:b.dir,hist:[{link:b.link,dir:b.dir}],recentBody:undefined,
   phase:'dwell',phaseSince:s.t,arrivedAt:s.t,v:0,a:0,manual:true,mode:'CM',doorsAwait:true,doorsOpen:false,doorSide:'',
   doorMotion:undefined,doorLockedAt:0,vfault:null,eb:false,failed:false,hold:false,block:-1,tripId:-1,lastStation:b.station,
   tbStage:'none',depotStage:'none',reverser:1,stopUntil:0,stopDist:0,maDist:1000,maFar:1000,lastMa:Infinity,lastDs:0});
  t.tasks=[{k:'stop',station:b.station,berth:b.id,trip:-1,arr:s.t,dep:s.t+60,doors:true,revenue:true},
-  {k:'stop',station:13,berth:platformBerth(s.topo,13,'DN'),trip:-1,arr:s.t+200,dep:s.t+250,doors:true,revenue:true}];
+  {k:'stop',station:st+1,berth:platformBerth(s.topo,st+1,'DN'),trip:-1,arr:s.t+200,dep:s.t+250,doors:true,revenue:true}];
  // the stand target ATS gives a manual train at standstill (arriveAtBerth)
  t.dwellUntil=t.depReadyAt=s.t+60;
  computeBody(s,t);indexBodies(s);return {s,t,b,side:doorEnable(s,t).L?'L' as const:'R' as const};
 }
 describe('driver controls and physical enable',()=>{
+ it('a main with a platform on both sides enables and opens both sides; the other main one side',()=>{
+  const st=STATIONS.findIndex(x=>x.doubleSided?.length);expect(st).toBeGreaterThanOrEqual(0);
+  const {s,t}=fixture(st);
+  expect(doorEnable(s,t)).toEqual({L:true,R:true,depot:false});
+  expect(driverDoor(s,t,'L').ok).toBe(true);expect(t.doorSide).toBe('L');
+  expect(driverDoor(s,t,'R').ok).toBe(true);expect(t.doorSide).toBe('B');
+  s.t+=.3;doorMotionTick(s);expect(driverDoor(s,t,'R').ok).toBe(true);
+  s.t=t.doorLockedAt!;doorMotionTick(s);expect(t.doorSide).toBe('');expect(t.doorsOpen).toBe(false);
+  const faces=s.topo.platforms.filter(p=>p.station===st&&p.pool===undefined&&p.from===undefined);
+  for(const p of faces)expect(p.face==='NS').toBe(STATIONS[st].doubleSided!.includes(p.track));
+ });
  it.each(['CM','AM'] as const)('%s retains the ATS countdown through early closing, hold and authorised early departure',mode=>{
   const {s,t,side}=fixture();t.mode=mode;t.manual=mode==='CM';t.atoDriver=mode==='AM';
   expect(s.command({c:'door',train:t.id,side}).ok).toBe(true);

@@ -293,18 +293,18 @@ export const ONBOARD_NEXT_DELAY_S = mean(ORIGINAL_ONBOARD.flatMap(a => a.type ==
 export const ONBOARD_ARRIVAL_ADVANCE_S = mean(ORIGINAL_ONBOARD.flatMap(a => a.type === 'arrived' && a.measuredAdvance && a.advanceS !== undefined && a.confidence !== 'low' ? [a.advanceS] : []));
 /** Layout is read only. The short-turn middle platform at GLL serves the UP
  * island; through DN service uses the DN side platform (line2.ts/D72).
- * Recorded wording overrides are data: HQ2 eastbound B follows the user's
- * platform evidence, and HXD R follows the new CN PA in both directions.
- * These audio labels do not alter physical door commands or platform layout.
+ * A main with a platform on both sides (doubleSided) announces both.
+ * Recorded wording overrides are data: HXD R follows the new CN PA in both
+ * directions. These audio labels do not alter physical door commands or layout.
  */
 const RECORDED_DOOR_WORDING: readonly { station: string; direction: 'DN' | 'UP'; side: AnnouncementDoorSide }[] = [
-  { station: 'HQ2', direction: 'DN', side: 'B' },
   { station: 'HXD', direction: 'DN', side: 'R' },
   { station: 'HXD', direction: 'UP', side: 'R' },
 ];
 export function onboardDoorSide(station: number, direction: 'DN' | 'UP', destination: string): AnnouncementDoorSide {
   const recorded = RECORDED_DOOR_WORDING.find(a => a.station === STATIONS[station]?.id && a.direction === direction);
   if (recorded) return recorded.side;
+  if (STATIONS[station]?.doubleSided?.includes(direction)) return 'B';
   if (STATIONS[station]?.id === 'GLL' && destination === '广兰路') return 'L';
   return STATIONS[station]?.sidePlatform?.includes(direction) ? 'R' : 'L';
 }

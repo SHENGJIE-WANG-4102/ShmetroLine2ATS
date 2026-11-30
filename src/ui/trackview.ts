@@ -394,7 +394,10 @@ export class TrackView {
           else { y0 = a; y1 = half; }
         }
       }
-      const rect = new Graphics().rect(x0, y0, x1 - x0, y1 - y0).fill({ color: 0xffffff });
+      const rect = new Graphics().rect(x0, y0, x1 - x0, y1 - y0);
+      // a main with a platform on both sides: the side platform outside it too
+      if (p.face === 'NS') rect.rect(x0, up ? top + L.upY - 30 : top + L.dnY + 9, x1 - x0, 21);
+      rect.fill({ color: 0xffffff });
       rect.tint = stationOpened(p.station) ? C.platform : 0x454b50;
       rect.eventMode = 'static';
       rect.cursor = 'pointer';

@@ -922,7 +922,7 @@ export function describeCommand(sim: Sim, cmd: Command): string {
     case 'trainDto': return `${cmd.on ? '恢复DTO' : '降级ATO'} ${tn(cmd.train)}`;
     case 'atoButton': return `${tn(cmd.train)} ATO启动${cmd.button.toUpperCase()}${cmd.down ? '按下' : '释放'}`;
     case 'reverser': return `${tn(cmd.train)} 换向器${cmd.position}`;
-    case 'door': return `${tn(cmd.train)} ${cmd.side === 'L' ? '左' : '右'}侧车门`;
+    case 'door': return `${tn(cmd.train)} ${cmd.side === 'L' ? '左' : cmd.side === 'R' ? '右' : '两'}侧车门`;
     case 'lineAto': return unattended('doorClose') ? cmd.on ? '全线转ATO后备运营' : '全线恢复FAM运营' : cmd.on ? '全线转ATO运营（DTO兼容模式）' : '全线恢复DTO运营';
     case 'rescue': return `组织救援 ${tn(cmd.rescuer)}→${tn(cmd.failed)}`;
     case 'addTrain': return `加开列车 ${topo.depots[cmd.depot].short}`;

@@ -10,6 +10,8 @@ import type { LineScope } from '../data/scope';
 
 export type DayType = 'weekday' | 'weekend';
 export type Level = 'CBTC' | 'TBTC';
+/** train doors on the driver's left, right, or both (a platform each side) */
+export type DoorSide = 'L' | 'R' | 'B';
 /**
  * Driving mode. DTO = 有人值守的列车自动运行 (CBTC level only, P4);
  * AM = TBTC-level ATO (P2 §2.1.1); CM = ATP-protected manual; RM = restricted manual.
@@ -305,8 +307,8 @@ export interface Train {
   /** Physical door sequence. PSD leads train-door closure; opening is offset.
    * Train-owned clocks carry across midnight with the real vehicle. */
   doorMotion?: { kind: 'opening' | 'closing'; platform: number; psdAt: number; trainAt: number; psl?: boolean; psdDone?: boolean };
-  /** manual driving: side whose doors the driver has opened ('' all closed) */
-  doorSide: '' | 'L' | 'R';
+  /** manual driving: side whose doors the driver has opened ('' all closed, B both) */
+  doorSide: '' | DoorSide;
   /** manual driving: stopped at the mark, waiting for the driver to open the doors */
   doorsAwait: boolean;
   arrivedAt: number;
@@ -318,7 +320,7 @@ export interface Train {
    * readyAt identifies the readiness clock at capture, so a later ATS adjustment wins.
    * The platform remains until five seconds after the head leaves it. */
   /** 用户决定（2026-11-08）：TDT 起步 10 s 后熄灭；发车显示保留到那时 */
-  departureDisplay?: { stop: StopTask; at?: number; readyAt?: number; remaining?: number; side: '' | 'L' | 'R'; headLeftAt?: number; departedAt?: number };
+  departureDisplay?: { stop: StopTask; at?: number; readyAt?: number; remaining?: number; side: '' | DoorSide; headLeftAt?: number; departedAt?: number };
   load: number;
   delay: number;
   hold: boolean;
@@ -462,7 +464,7 @@ export interface DmiData {
   stopErr: number | null;
   /** Platform sign, located from the departure signal; never a DMI countdown. */
   departureBoard?: { at: number; signalName: string; signalOffset: number; aspect: Aspect;
-    held: boolean; headLeftAt?: number; departedAt?: number; stood: boolean; remaining: number; side: '' | 'L' | 'R'; station: number };
+    held: boolean; headLeftAt?: number; departedAt?: number; stood: boolean; remaining: number; side: '' | DoorSide; station: number };
   /** stopping window indicator (hexagon) */
   stopWin: 'none' | 'ahead' | 'aligned' | 'short' | 'over';
   vEbi: number;
@@ -681,7 +683,7 @@ export type Command =
   | { c: 'utoReset'; train: number }
   | { c: 'dmiAck'; train: number; message: string; at: number }
   | { c: 'trainDto'; train: number; on: boolean }
-  | { c: 'door'; train: number; side: 'L' | 'R' }
+  | { c: 'door'; train: number; side: DoorSide }
   /** whole line: ATO with drivers (on) or back to DTO (off) */
   | { c: 'lineAto'; on: boolean }
   | { c: 'rescue'; failed: number; rescuer: number }
@@ -783,12 +785,12 @@ export interface TrainSnap {
   doors: boolean;
   /** Close sequence is active; doors stays open/unlocked until confirmation. */
   doorClosing: boolean;
-  doorSide: '' | 'L' | 'R';
+  doorSide: '' | DoorSide;
   doorsAwait: boolean;
   /** standing at its stop with the station work done: doors closed and locked again (or no door work) */
   stopWorkDone?: boolean;
   /** side of the platform at the stop the train stands at or approaches ('' none) */
-  platSide: '' | 'L' | 'R';
+  platSide: '' | DoorSide;
   inService: boolean;
   /** hot standby (热备, D70): standing for, or turning into, a standby departure */
   hot: boolean;

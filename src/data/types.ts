@@ -34,6 +34,9 @@ export interface StationData {
     dwell: number;
     demand: number;
     sidePlatform?: ('DN' | 'UP')[];
+    /** mains whose train has a platform on both sides (the usual face and one opposite it):
+     * door enable, ATO and the driver open both sides there */
+    doubleSided?: ('DN' | 'UP')[];
 }
 export type CrossoverKind = '/' | '\\';
 export interface CrossoverDef {

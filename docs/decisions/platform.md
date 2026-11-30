@@ -449,3 +449,10 @@ validate-plan两日型、firstlast、gaode-compare的完整输出与基线逐字
   - `core` 全线 ATO 一项：见 D230。
 - 公共文件：`src/sim/resourceArbitration.ts`；测试 `tests/core.test.ts`、`tests/features.test.ts`、`tests/interlocking-guide-commit.test.ts`。
 - 验证：`tsc` 0 error，`check:rules` 通过；定向 19 个测试文件 364 项过 363（剩上面那项 ATO）。随机压测 2 号线 3/3 过；11 号线 2/3 过，种子 102 第二天失败（11:53 人工折返到真如，唯一折返股道中间线上停着存车 018-0047，038 一直等，下午全线堵死，27:45 还有 10 列没跑完），不带本改动的代码跑同一个种子失败得一模一样，是另一个问题，另行处理。
+
+## D247 虹桥2号航站楼上行两侧开门（2026-11-30）
+
+- 定了什么：车站数据新增 `doubleSided`（这个方向的列车两侧都有站台）。2 号线虹桥2号航站楼上行（DN，往浦东）填 `['DN']`。站台 `face` 多一个取值 `NS`，`platformSide` 返回 `B`，门使能左右都给。ATO 和全自动开门时两侧一起开。司机开完一侧，再按另一侧，就成两侧开门（`doorSide: 'B'`）；按任一侧关门，全部车门一起关。下行仍只开岛式一侧。
+- 依据：用户决定，2026-11-30。全网配线图上，虹桥2号航站楼 2 号线往东的正线北侧是岛式站台（2 号线），南侧是和 10 号线共用的站台。车内广播原来已按实录报「两侧开门」，但只是音频标签；现在改为从 `doubleSided` 推出，`onboardbank.ts` 里这个站的特例删掉了。
+- 画面：线路图在这条正线外侧多画一块侧式站台。停车画面一次只能画一侧，两侧开门时画左侧（岛式那侧）。
+- 公共文件：`src/data/types.ts`、`src/sim/topology.ts`、`src/sim/model.ts`（新类型 `DoorSide`）、`src/sim/ats.ts`、`src/sim/commands.ts`、`src/sim/engine.ts`、`src/ui/trackview.ts`、`src/ui/stopview.ts`；测试 `tests/driver.test.ts`。其他线路没填 `doubleSided`，运行图和行为都不变。

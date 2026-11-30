@@ -7,7 +7,7 @@ import { doorCloseHold, departureHold, DOOR_CUT_DWELL } from './vehicle';
  * regulation and dispatcher train commands.
  */
 import type { Sim } from './engine';
-import { cancelTrip, type Block, type DepotTask, type Plan, type ReverseTask, type StopTask, type Task, type Train, type Trip, type TrackDir } from './model';
+import { cancelTrip, type Block, type DoorSide, type DepotTask, type Plan, type ReverseTask, type StopTask, type Task, type Train, type Trip, type TrackDir } from './model';
 import { settleDroppedCalls } from './connections';
 import type { Dir, Topology, TrackPoint, RouteStep } from './topology';
 import { berthFits, nextLink, signalAtEntry, travelDirection, ahead, chainAhead, terminalsAhead, linkChain, reversedBerthPoint, occupiedTurnbackBerth, stablingBerth, lineEnd } from './topology';
@@ -1100,7 +1100,7 @@ function turnOnPlatform(sim: Sim, tr: Train, st: StopTask) {
   setTurnbackStage(sim, tr, 'reverse');
   reverseTrain(sim, tr);
   // the open side, as seen from the new leading cab
-  if (tr.doorSide) tr.doorSide = tr.doorSide === 'L' ? 'R' : 'L';
+  if (tr.doorSide) tr.doorSide = tr.doorSide === 'L' ? 'R' : tr.doorSide === 'R' ? 'L' : 'B';
   setTurnbackStage(sim, tr, tr.level === 'TBTC' ? 'manual' : 'depart');
   tr.tbExitSig = tr.tbStage === 'manual' ? signalAheadFrom(sim, tr.link, tr.off, tr.dir, 500)?.sig ?? -1 : -1;
   tr.tbCallAt = 0;
@@ -1194,11 +1194,18 @@ function clearRescuePassengers(sim: Sim, tr: Train, task: StopTask) {
   if (task.rescueClear === 'all') tr.inService = false;
 }
 
-/** side of a platform ('L' / 'R' looking forward) for a train standing at it */
-export function platformSide(sim: Sim, tr: Train, p: number): 'L' | 'R' {
+/** side of a platform ('L' / 'R' looking forward, 'B' both) for a train standing at it */
+export function platformSide(sim: Sim, tr: Train, p: number): DoorSide {
+  const face = sim.topo.platforms[p].face;
+  if (face === 'NS') return 'B';
   const lk = sim.topo.links[tr.link];
   const east = (lk.chainB - lk.chainA) * tr.dir > 0;
-  return (sim.topo.platforms[p].face === 'N') === east ? 'L' : 'R';
+  return (face === 'N') === east ? 'L' : 'R';
+}
+
+/** whether doors open on `open` include those on `side` */
+export function doorsCover(open: '' | DoorSide, side: DoorSide): boolean {
+  return open === 'B' || open === side;
 }
 
 /** The stop whose window the train is standing in: the current dwell, or the
@@ -1220,7 +1227,7 @@ export function doorEnable(sim: Sim, tr: Train): { L: boolean; R: boolean; depot
   const at = standingStop(sim, tr);
   if (at && stopNeedsDoors(tr, at.st)) {
     const side = platformSide(sim, tr, at.p);
-    return { L: side === 'L', R: side === 'R', depot: false };
+    return { L: doorsCover(side, 'L'), R: doorsCover(side, 'R'), depot: false };
   }
   if (!tr.manual || tr.depotStage !== 'out') return no;
   for (const dp of sim.topo.depots) {
@@ -1308,19 +1315,19 @@ export function setDepartureReadyAt(tr: Train, at: number) {
  * for the platform side of a train stopped at its mark. RM has no PSD linkage:
  * station staff work the PSD from the PSL 【假设】.
  */
-export function driverDoor(sim: Sim, tr: Train, side: 'L' | 'R'): { ok: boolean; msg: string } {
+export function driverDoor(sim: Sim, tr: Train, side: DoorSide): { ok: boolean; msg: string } {
   if (!tr.manual && !tr.atoDriver && !simulatedAmDriver(tr) && tr.uto?.stage!=='doors') return { ok: false, msg: '列车未处于人工驾驶，车门由信号系统控制' };
   if (tr.v > 0.05) return { ok: false, msg: '列车未停稳，不能操作车门' };
   if (tr.doorMotion?.kind === 'closing') return { ok: false, msg: '车门正在关闭并等待锁闭确认' };
-  const word = (x: 'L' | 'R') => (x === 'L' ? '左侧' : '右侧');
+  const word = (x: DoorSide) => (x === 'L' ? '左侧' : x === 'R' ? '右侧' : '两侧');
   const st = tr.phase === 'dwell' && tr.tasks[0]?.k === 'stop' ? tr.tasks[0] : undefined;
   // after the departure is booked, a train still in the window reopens without a new exchange
   const p = st ? sim.topo.berths[st.berth].platform : standingStop(sim, tr)?.p ?? -1;
   const plat = p >= 0 ? platformSide(sim, tr, p) : '';
   // doors the signalling opened before the driver took over
   if (tr.doorsOpen && !tr.doorSide && plat) tr.doorSide = plat;
-  if (tr.doorSide === side) {
-    if (side !== plat || !tr.doorsOpen) { closeDoors(sim, tr, -1); return { ok: true, msg: `${word(side)}车门开始关闭` }; }
+  if (tr.doorSide && doorsCover(tr.doorSide, side)) {
+    if (!plat || !doorsCover(plat, side) || !tr.doorsOpen) { closeDoors(sim, tr, -1); return { ok: true, msg: `${word(side)}车门开始关闭` }; }
     if (st?.doors && doorCloseHold(sim, tr)) return { ok: false, msg: '列车车门无法关闭，等待处置' };
     const displayAt = dwellDepartureAt(tr);
     const extra = closeDoors(sim, tr, p);
@@ -1333,10 +1340,16 @@ export function driverDoor(sim: Sim, tr: Train, side: 'L' | 'R'): { ok: boolean;
       tr.departureDisplay = { stop: st, at: displayAt, readyAt: tr.dwellUntil, side: plat };
     return { ok: true, msg: `${word(side)}车门开始关闭${extra ? '，站台门由站务人员确认关闭' : ''}` };
   }
+  const enabled = doorEnable(sim, tr);
+  const sideEnabled = side === 'B' ? enabled.L && enabled.R : enabled[side];
+  // a platform on each side: the second side opens beside the first, in the same exchange
+  if (tr.doorSide && (tr.doorsOpen || tr.doorMotion?.kind === 'opening') && plat === 'B' && sideEnabled && !enabled.depot) {
+    tr.doorSide = 'B';
+    return { ok: true, msg: `${word(side)}车门开启` };
+  }
   if (tr.doorSide) return { ok: false, msg: `${word(tr.doorSide)}车门未关闭` };
   const rm = tr.mode === 'RM';
-  const enabled = doorEnable(sim, tr);
-  if (!enabled[side]) {
+  if (!sideEnabled) {
     if (st && !stopNeedsDoors(tr, st)) return { ok: false, msg: '无门使能：本站不办理客运（非载客车次）' };
     return { ok: false, msg: plat ? '门使能仅给出客运停车窗内的站台侧' : '无门使能：列车未在客运停车窗或指定出库试验位置停稳' };
   }

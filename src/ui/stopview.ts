@@ -205,8 +205,8 @@ export class StopView {
     /** text drawn upright on screen at a logical point */
     const upright = (x: number, y: number, draw: () => void) => { c.save(); c.translate(x, y); c.rotate(Math.PI / 2); draw(); c.restore(); };
     const { px: PX, xe: XE } = stopViewScale(rem, Math.max(BEYOND, (board?.signalOffset ?? 0) + 5));
-    // drawn for a platform on top (driver's left); mirrored otherwise
-    const top = side === 'L';
+    // drawn for a platform on top (driver's left); mirrored otherwise (both sides: the left one)
+    const top = side !== 'R';
     // across the track: as drawn at the fixed near scale, thinner further out, not below K_MIN
     const k = Math.max(K_MIN, Math.min(1, PX / PX_NEAR));
     const Y = (y: number) => Y0 + (y - Y0) * k;

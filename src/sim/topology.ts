@@ -158,8 +158,8 @@ export interface TPlatform {
   pool?: number;
   /** a joining run's own face at the station it joins: serves the trains that come from this station (the run's last) */
   from?: number;
-  /** side of the track the platform edge lies on (north = UP main side) */
-  face: 'N' | 'S';
+  /** side of the track the platform edge lies on (north = UP main side); NS: both sides */
+  face: 'N' | 'S' | 'NS';
 }
 
 export type BerthKind = 'platform' | 'tail' | 'siding' | 'depot' | 'shunt';
@@ -1448,7 +1448,7 @@ export function buildTopology(): Topology {
         id: platforms.length, station: i, track: t, link: lid, section: links[lid].section,
         name: `${STATIONS[i].name} ${DIRECTIONS[t].label}站台`,
         // UP runs north of DN: an island lies between them, a side platform outside
-        face: (STATIONS[i].sidePlatform?.includes(t) ?? false) === (t === 'UP') ? 'N' : 'S',
+        face: STATIONS[i].doubleSided?.includes(t) ? 'NS' : (STATIONS[i].sidePlatform?.includes(t) ?? false) === (t === 'UP') ? 'N' : 'S',
       };
       links[lid].platform = p.id;
       platforms.push(p);
