@@ -6,7 +6,8 @@
  * yellow and violet; red is reserved for faults and alarms.
  */
 import { LINE } from '../data/current';
-import { SEC } from '../sim/model';
+import { SEC, SW } from '../sim/model';
+import type { Topology } from '../sim/topology';
 
 export const C = {
   bg: 0x05080c,
@@ -127,6 +128,24 @@ export function sectionColour(style: AtsStyle, f: number, o: { main: boolean; dr
   if (f & SEC.PRESET) return o.blinkSlow ? C.preset : 0x6a5a00;
   if (f & SEC.OCC && (!(f & SEC.COMM) || !o.drawnExtent)) return C.occupied;
   return o.main ? C.trackFree : C.trackFreeSide;
+}
+
+/** The switch positions a link needs to be on the way: a link that is the normal or reverse
+ * leg at a switch node is passable only with that switch lying that way (the toe always is). */
+export function switchLegNeed(topo: Topology, lid: number): { sw: number; pos: 'N' | 'R' }[] {
+  const l = topo.links[lid], need: { sw: number; pos: 'N' | 'R' }[] = [];
+  for (const nid of [l.a, l.b]) {
+    const n = topo.nodes[nid];
+    if (n.kind !== 'switch') continue;
+    if (n.normal === lid) need.push({ sw: n.sw!, pos: 'N' });
+    else if (n.reverse === lid) need.push({ sw: n.sw!, pos: 'R' });
+  }
+  return need;
+}
+
+/** A leg is on the way when its switch lies its way; a moving switch keeps both legs. */
+export function legOnWay(flags: number, pos: 'N' | 'R'): boolean {
+  return (flags & SW.MOVING) !== 0 || (flags & SW.R ? 'R' : 'N') === pos;
 }
 
 export const FONT_CN = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", "WenQuanYi Micro Hei", sans-serif';

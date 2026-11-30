@@ -16,7 +16,7 @@ import { LINE, STATIONS, LINE_INFO, DIRECTIONS, stationOpened, normalAutoMode } 
 import { formatTrainNumber } from './trainNumber';
 import { formatDrivingMode } from './drivingMode';
 import type { Store, Selection } from './store';
-import { C, FONT_CN, FONT_MONO, delayColor, loadColor, sectionColour } from './theme';
+import { C, FONT_CN, FONT_MONO, delayColor, loadColor, sectionColour, switchLegNeed, legOnWay } from './theme';
 import { Geometry, type P } from './geometry';
 import { placeTrainWindows, trainWindowWidth, LabelIndex, textWidth, lateText, type Rect } from './labels';
 
@@ -124,6 +124,10 @@ export class TrackView {
   // objects
   private sectionG: Graphics[] = [];
   private sectionMain: boolean[] = [];
+  /** switch legs of each section, drawn apart so the CBTC screen can leave the leg the
+   * switch is not set to in the free colour (D246); `need` is the position each switch at
+   * the leg's ends must lie in for the leg to be on the way */
+  private sectionLegs: { g: Graphics; need: { sw: number; pos: 'N' | 'R' }[] }[][] = [];
   /** the route of each link, in its direction of travel (D188 route overlay) */
   private routeG = new Graphics();
   private routeKey = '';
@@ -504,7 +508,17 @@ export class TrackView {
           hits?.push(sg);
         }
       };
-      for (const lid of s.links) drawLink(g, lid, segs);
+      const legs: { g: Graphics; need: { sw: number; pos: 'N' | 'R' }[] }[] = [];
+      for (const lid of s.links) {
+        const need = switchLegNeed(topo, lid);
+        if (!need.length) { drawLink(g, lid, segs); continue; }
+        const lg = new Graphics();
+        drawLink(lg, lid, segs);
+        lg.stroke({ width, color: 0xffffff, cap: 'butt', join: 'round' });
+        lg.tint = main ? C.trackFree : C.trackFreeSide;
+        lg.eventMode = 'none';
+        legs.push({ g: lg, need });
+      }
       g.stroke({ width, color: 0xffffff, cap: 'butt', join: 'round' });
       g.tint = main ? C.trackFree : C.trackFreeSide;
       g.eventMode = 'static';
@@ -515,6 +529,8 @@ export class TrackView {
       g.on('pointerout', this.hov(null));
       this.trackL.addChild(g);
       this.sectionG.push(g);
+      for (const leg of legs) this.trackL.addChild(leg.g);
+      this.sectionLegs.push(legs);
       this.sectionMain.push(main);
       // overlays: TSR (yellow dashes outside the track), weather (blue dashes), blocked (violet ticks)
       const off = s.track === 'DN' ? 11 : s.track === 'UP' ? -11 : -10;
@@ -832,8 +848,13 @@ export class TrackView {
     // sections (sectionColour): TACS leaves a locked route to the thin line drawn below
     for (let i = 0; i < this.sectionG.length; i++) {
       const f = snap.sections[i];
-      const c = sectionColour(style, f, { main: this.sectionMain[i], drawnExtent: occupied.has(i), blink: this.blink, blinkSlow });
+      const look = { main: this.sectionMain[i], drawnExtent: occupied.has(i), blink: this.blink, blinkSlow };
+      const c = sectionColour(style, f, look);
       if (this.sectionG[i].tint !== c) this.sectionG[i].tint = c;
+      for (const leg of this.sectionLegs[i]) {
+        const lc = tacs || leg.need.every(r => legOnWay(snap.switches[r.sw], r.pos)) ? c : sectionColour(style, 0, look);
+        if (leg.g.tint !== lc) leg.g.tint = lc;
+      }
       this.tsrG[i].visible = (f & SEC.TSR) !== 0;
       this.envG[i].visible = (f & SEC.ENV) !== 0;
       const blk = (f & SEC.BLOCK) !== 0;
