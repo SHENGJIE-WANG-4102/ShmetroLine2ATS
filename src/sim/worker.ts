@@ -85,7 +85,8 @@ async function start(raw: SimConfig) {
   const phase=(phase:'diagram'|'cache'|'warmup'|'complete')=>post({type:'startup',phase,elapsed:performance.now()-began});
   const generation = ++starting;
   initializing = true;
-  const config: SimConfig = { ...raw, startTime: dayTime(raw.startTime) ?? DAY_FIRST, seed: Number.isFinite(raw.seed) ? raw.seed : 1 };  phase('diagram');
+  const config: SimConfig = { ...raw, startTime: dayTime(raw.startTime) ?? DAY_FIRST, seed: Number.isFinite(raw.seed) ? raw.seed : 1 };
+  phase('diagram');
   await buildIdReady;
   if (buildId) await loadBuild(buildId);
   if (generation !== starting) return;
