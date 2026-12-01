@@ -547,8 +547,9 @@ export const OPERATIONS = {
   sectionCruiseMinKmh: 12,
   /** D173 用户决定（2026-11-04）：ATO 限速调整与临时限速只用固定档，5 km/h 步进；进站制动曲线不套档位。 */
   atoSpeedStepsKmh: [80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 0],
-  /** 【假设】改造后录音短封锁窗约62–64km/h再次通电，未识别真实下限；取60，不是 ATP 下限。 */
-  sectionCoastMinKmh: 60,
+  /** D251 用户决定（2026-12-02）：惰行最多比本区间运行速度低 10 km/h（用户给 5–10，取 10）。
+   * 实测 02A05 七段惰行掉速 0–8 km/h，最长区间 16 km/h（reference/line2/Measured_Data/Train_Performance/intervals.csv）。 */
+  sectionCoastDropKmh: 10,
   passRunMargin: 0.16, // 通过站速度仍45km/h，沿用通过走行余量
   /** DTO锁闭后起步；保留同一份种子采样，AM司机作业在它之上增加。 */
   autoStartDelay: [2.5, 3.5] as const,

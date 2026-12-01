@@ -512,4 +512,14 @@ npx tsx scripts/fuzz-day.ts 103 --level 3 --wind 1 --density 3:4 --day-type week
   - `tests/field-calibration.test.ts`：arrivalDelta 下限 −8→−12（淞虹路→虹桥2号航站楼现早到 10.7 s，原因同上）。
   - `tests/calibration.test.ts`：默认富余 18.7→21.6。
 - 验证：两种日型 2 号线 0 错；14 号线工作日 2 条警告与改前相同、周末 0 错；首末班和改前一致（区间时分只差 ±0.1 min 取整）。高德不合格格 7→8，多出的一格是 D250 的结果，不是本条。
-- 没做：实测惰行约降到 35 km/h，模型惰行下限 `sectionCoastMinKmh` 60 没动。
+- 惰行下限由 D251 改成相对运行速度。
+
+## D251 惰行下限改为比区间运行速度低 10 km/h（2026-12-02，用户决定）
+
+- 定了什么：2 号线计划惰行最多掉到「本区间 ATO 运行速度 − 10 km/h」，取代固定 60 km/h（运行速度 80 不会惰行到 35）。用户给的是 5–10 km/h，取 10：实测 02A05 七段惰行掉速 0–8 km/h，最长区间约 16 km/h（`reference/line2/Measured_Data/Train_Performance/intervals.csv`，速度误差约 ±15%）。
+- 做法：`OPERATIONS.sectionCoastDropKmh`（相对下限），没有它时仍用绝对下限 `sectionCoastMinKmh`。11、14 号线数据不变，用户 2026-12-02：14 号线没大问题不管。
+- 公共文件：`src/data/types.ts`（`sectionCoastMinKmh` 改可选、加 `sectionCoastDropKmh`）、`src/sim/dynamics.ts`（`coastFloor(cutoff)`）。
+- 影响：规划用的最短区间时分逐段不变，运行图不变；只改运行中怎么花富余：惰行花不完的，改降一档运行速度。10:00–12:30 运行中到站偏差中位数 −3.2 s → −2.4 s，完整性 0。速度档之间可能有空档：例如远东大道→海天三路给 323 s，75 档惰行最多用到约 318 s，70 档不惰行又超时，就早到约 5 s，在站上消化。
+- 测试预期（`tests/ato-profile.test.ts`）：
+  - 「先惰行再降牵引速度」：富余 15 s → 5 s。原来 15 s 全靠惰到 60 km/h 吃掉；现在惰行只能掉 10 km/h，一段 4 km 约吃 6 s。
+  - 「终点限速下的普通无动力过渡」：预算 323 → 318 s（同上空档，75 档加惰行最多到 318）；下限 60 → 65。

@@ -565,9 +565,10 @@ export function computeRunTimes(topo: Topology, trainLen: number, stopPlatformKm
 /** Task-path limits include the distance until the complete train clears. */
 export interface SectionLimit { length: number; limit: number }
 
-/** 【假设】Fallback where the recording cannot resolve the coast-end floor.
- * Kept in operational data rather than a station-specific control branch. */
-const coastFloor = (): number => OPERATIONS.sectionCoastMinKmh / 3.6;
+/** Lowest speed a planned coast may fall to before braking, from operational data:
+ * a drop below the section's cruise speed, or an absolute floor. Never above the cruise speed. */
+const coastFloor = (cutoff: number): number => Math.min(cutoff, OPERATIONS.sectionCoastDropKmh !== undefined
+  ? cutoff - OPERATIONS.sectionCoastDropKmh / 3.6 : (OPERATIONS.sectionCoastMinKmh ?? 0) / 3.6);
 
 /** Gravity along the travel at `x` metres ahead of the planning point. */
 export type SectionGrade = (x: number) => number;
@@ -600,7 +601,7 @@ function integrateSection(dist: number, initialV: number, initialA: number, cuto
   trial: SectionTrial = {}): SectionPlan {
   const { trace, from } = trial;
   const etaAtLeast = trial.etaAtLeast ?? Infinity, etaAbove = trial.etaAbove ?? Infinity, validity = !!trial.validity;
-  const plan: SectionPlan = { cutoff, coastAt, coastFloor: Math.min(cutoff, coastFloor()), eta: 0, samples: [], coastValid:true, completed:false };
+  const plan: SectionPlan = { cutoff, coastAt, coastFloor: coastFloor(cutoff), eta: 0, samples: [], coastValid:true, completed:false };
   if (!(dist > 0) || !Number.isFinite(dist)) return plan;
   const dt = .1;
   const boundaries: { end: number; cap: number }[] = [];

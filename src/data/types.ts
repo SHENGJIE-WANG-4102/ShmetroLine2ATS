@@ -379,7 +379,10 @@ export interface CoreLineData {
     sectionCruiseMinKmh: number;
     /** Fixed ATO speed-limit steps (km/h) used to spend running slack; absent: continuous. */
     atoSpeedStepsKmh?: readonly number[];
-    sectionCoastMinKmh: number;
+    /** Absolute coast-end floor (km/h); used when sectionCoastDropKmh is absent. */
+    sectionCoastMinKmh?: number;
+    /** Coast-end floor relative to the section's cruise speed (km/h below it); overrides sectionCoastMinKmh. */
+    sectionCoastDropKmh?: number;
     passRunMargin: number;
     autoStartDelay: readonly [number, number];
     atoDriverWork: {

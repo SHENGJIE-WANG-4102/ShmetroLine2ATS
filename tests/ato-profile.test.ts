@@ -139,10 +139,12 @@ describe('section ATO trajectory', () => {
     expect(state.phase).toBe('traction');expect(state.terminalApproachDistance).toBeUndefined();
   });
   it('spends moderate slack on coasting before lowering the traction cutoff', () => {
+    // D251: coasting may fall only 10 km/h below the cutoff, so a coast alone
+    // spends about 6 s here (was fast+15 under the absolute 60 km/h floor)
     const fast=sectionEta(4000,0,22);
-    const plan=sectionPlan(4000,0,fast+15,22);
+    const plan=sectionPlan(4000,0,fast+5,22);
     expect(plan.cutoff).toBe(22);expect(plan.coastAt).toBeGreaterThan(0);
-    expect(Math.abs(plan.eta-fast-15)).toBeLessThan(1.5);
+    expect(Math.abs(plan.eta-fast-5)).toBeLessThan(1.5);
     const coast=plan.samples.filter(s=>s.remaining<plan.coastAt&&s.speed>16);
     expect(coast.length).toBeGreaterThan(5);
     expect(coast.at(-1)!.speed).toBeLessThan(coast[0].speed);
@@ -189,13 +191,14 @@ describe('section ATO trajectory', () => {
   });
   it('keeps an ordinary neutral transition below a terminal static limit out of the planned-coast floor check',()=>{
     // Actual YDD→HTS profile: the last 198 m are 60 km/h. Its normal ATO
-    // target is 57, below the scheduled-coast floor of 60.
+    // target is 57, below the scheduled-coast floor (D251: cutoff 75 − 10 = 65;
+    // budget 323 → 318, the most a 75 km/h step with that coast can spend).
     const limits=[{length:5720,limit:80/3.6},{length:198,limit:60/3.6}];
-    const plan=sectionPlan(5918,0,323,77/3.6,limits,3/3.6);
+    const plan=sectionPlan(5918,0,318,77/3.6,limits,3/3.6);
     expect(plan.completed).toBe(true);expect(plan.coastValid).toBe(true);
     expect(plan.cutoff*3.6).toBeGreaterThanOrEqual(75);
     expect(plan.coastAt).toBeGreaterThan(0);
-    expect(Math.abs(plan.eta-323)).toBeLessThan(.5);
+    expect(Math.abs(plan.eta-318)).toBeLessThan(.5);
     expect(plan.samples.filter(p=>p.remaining<=198).every(p=>p.speed<=57/3.6+.1)).toBe(true);
     const state:AtoState={phase:'brake',recovered:false,neutral:0};
     const v=57.350808203125/3.6,remaining=206.5667957861;
