@@ -49,12 +49,16 @@ export function bindRouteApproach(sim: Sim, rid: number, train: number) {
 /** Whether section `s` of an active route is still on a train's way (CBTC 画面只画各车自己的进路, D246):
  * a one-shot or manual route belongs to the train it was set for and is released behind it; an
  * automatic (fleeting) route stays locked between trains, so only the part its bound approaching
- * train (`directionTrain`, set by ARS) has not yet passed counts. Display only. */
+ * train (`directionTrain`, set by ARS) has not yet passed counts, and only while that train runs the
+ * route's way: after it reverses, the routes it came through lie ahead of it on the other heading
+ * and must not turn green. Display only. */
 export function routeSectionClaimed(sim: Sim, ar: ActiveRoute, s: number): boolean {
   if (!ar.fleeting) return true;
   const tr = sim.trains.get(ar.directionTrain ?? -1);
   if (!tr) return false;
-  const sec = sim.topo.sections[s], dir = travelDirection(sim.topo, tr), here = sim.trainChain(tr);
+  const dir = travelDirection(sim.topo, tr);
+  if (travelDirection(sim.topo, sim.topo.routes[ar.route].steps[0]) !== dir) return false;
+  const sec = sim.topo.sections[s], here = sim.trainChain(tr);
   return [sec.chainFrom, sec.chainTo].some(c => (chainAhead(dir, here, c) ?? 0) > 0);
 }
 

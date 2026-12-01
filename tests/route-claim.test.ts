@@ -24,6 +24,11 @@ describe('route sections on a train\'s way (SEC.CLAIM)', () => {
     expect(claimed().every(Boolean)).toBe(true);
     tr.dir = -1; // the same train now runs away from it: every section is behind
     expect(claimed().some(Boolean)).toBe(false);
+    // reversed beyond the route: it lies ahead in chainage, but on the other heading
+    const beyond = sim.topo.links[route.steps.at(-1)!.link];
+    Object.assign(tr, { link: route.steps.at(-1)!.link, off: beyond.len - 1 });
+    expect(claimed().some(Boolean)).toBe(false);
+    Object.assign(tr, { link: approach, off: 100 });
     tr.dir = 1;
     ar.directionTrain = -1;
     expect(claimed().some(Boolean)).toBe(false);
