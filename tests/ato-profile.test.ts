@@ -6,21 +6,22 @@ import {capture,restore}from'../src/sim/state';
 
 describe('section ATO trajectory', () => {
   it('eases both ends of a normal stop: jerk-limited build, planned brake, a slow final release', () => {
-    // D173 (user): the last metres must not drop from 2 km/h straight to 0.
-    // Build at the jerk limit, hold bPlan, release linearly over atoSoftStop.releaseS.
+    // Build at the jerk limit, hold bPlan, release linearly over atoSoftStop.releaseS
+    // (D249, measured 2026-12-01: the brake holds to about 3 km/h and lets go in the last ~1 s).
     const entry=17,distance=atoBrakeDistance(entry),release=PERF.atoSoftStop!.releaseS;
     expect(distance).toBeGreaterThan(entry*entry/(2*PERF.bPlan));
     expect(atoBrakeProfile(entry,distance).decel).toBe(0);
     const middle=atoBrakeProfile(entry,distance/2),tail=atoBrakeProfile(entry,.05);
     expect(middle.decel).toBeCloseTo(PERF.bPlan,9);expect(middle.decel).toBeLessThanOrEqual(PERF.bService);
-    expect(tail.decel).toBeLessThan(middle.decel/2);
+    expect(tail.decel).toBeLessThan(middle.decel*.7);
     let remaining=distance,seconds=0;const trace:number[]=[];
     while(remaining>1e-6&&seconds<40){const speed=atoBrakeProfile(entry,remaining).speed;trace.push(speed);remaining-=speed*.001;seconds+=.001;}
     // Each ramp costs half its duration against a constant bPlan stop.
     expect(Math.abs(seconds-(entry/PERF.bPlan+(PERF.bPlan/PERF.jerk+release)/2))).toBeLessThan(.05);
-    // One second before standstill the train still moves, below 0.5 km/h.
+    // One second before standstill it still moves at about walking pace (measured 2.2–3.1 km/h
+    // where the electric brake fades, 0.5–1.2 s before the stop).
     const oneSecond=trace[trace.length-1000];
-    expect(oneSecond*3.6).toBeGreaterThan(.1);expect(oneSecond*3.6).toBeLessThan(.5);
+    expect(oneSecond*3.6).toBeGreaterThan(.5);expect(oneSecond*3.6).toBeLessThan(3.5);
   });
   it('fits its brake shape within the actual downhill net force and jerk limits',()=>{
     for(const grade of[-.15,0,.214547])for(const v of[1,3,6.11,17,22]){
@@ -162,7 +163,8 @@ describe('section ATO trajectory', () => {
   it('finishes moving replans below current speed instead of latching into an unpowered stop', () => {
     const normal=sectionPlan(1000,15,110,PERF.vMax);
     expect(normal.cutoff).toBeLessThan(15);expect(normal.completed).toBe(true);expect(normal.coastValid).toBe(true);
-    expect(Math.abs(normal.eta-110)).toBeLessThan(.5);
+    // D249: one 5 km/h step early at most, never late (was |eta-110|<0.5; now 2.2 s early)
+    expect(normal.eta).toBeLessThanOrEqual(110.5);expect(normal.eta).toBeGreaterThan(102);
     const excessive=sectionPlan(1000,15,10000,PERF.vMax);
     expect(excessive.completed).toBe(true);expect(excessive.coastValid).toBe(true);
     expect(excessive.eta).toBeLessThan(1000);

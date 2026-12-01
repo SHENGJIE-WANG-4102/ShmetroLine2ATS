@@ -100,6 +100,12 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   for (const [id, depot] of input.reservedStarts) startOf.set(id, { kind: 'depot', depot, time: 0 });
   for (const [id, depot] of input.fixedEnds) endOf.set(id, { kind: 'depot', depot });
   for (const [id, berth] of input.stableStarts) startOf.set(id, { kind: 'stable', station: topo.berths[berth].station, berth });
+  // D250: a turn the draft already chained (a fixed run's feeder out of a line end) holds its place
+  // before any duty is fitted: homing cars waiting there for their entry slot must count it
+  for (const a of trips) {
+    const d = a.next === undefined ? undefined : trips[a.next];
+    if (d && !a.cancelled && !d.cancelled && a.to === d.from && a.dir !== d.dir) mv.hold(a.to, arr(a), dep(d));
+  }
   // stored spares (hotStandby places with `serves`) take their car and departure before the pools
   for (const place of hotStandbyPlaces(topo)) if (place.serves && !place.depot) for (const window of standbyWindows(ctx.dayType, place)) {
     const reasons = [place.serves].flat().map(serves => mv.storedSpare({ station: place.station, serves: stationIndex(serves) }, window));

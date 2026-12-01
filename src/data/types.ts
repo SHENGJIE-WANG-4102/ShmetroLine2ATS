@@ -369,6 +369,10 @@ export interface CoreLineData {
         entryS: number;
         entryPosition: 'lead' | 'platform';
     }>;
+    /** D250: depots whose returns that change ends on the junction platform the planner admits one
+     * at a time, as the runtime's resource arbitration does. A line lists its depots once its plan
+     * leaves room for that (line 11 not yet: its post-peak returns to 川杨河 then have no slot). */
+    serialReversingEntries?: readonly string[];
     /** Scope of the existing conservative entry/exit slot check. */
     depotLeadConflictScope?: Record<string, 'path' | 'yard'>;
     sectionRunAllowanceS: number;

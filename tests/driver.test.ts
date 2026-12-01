@@ -460,7 +460,9 @@ describe('driver controls and physical enable',()=>{
   expect(sectionCruise(1000,0,20,80/3.6)).toBe(80/3.6);
   expect(sectionCruise(20,10,50,80/3.6)).toBe(80/3.6);
   const slower=sectionPlan(1000,15,110,80/3.6);
-  expect(slower.cutoff).toBeLessThan(15);expect(slower.eta).toBeCloseTo(110,0);expect(slower.completed).toBe(true);
+  // D249: fixed 5 km/h steps (D173) let it arrive up to one step's gain early, never late
+  // (was toBeCloseTo(110, 0); with the measured traction and stop it arrives 2.2 s early)
+  expect(slower.cutoff).toBeLessThan(15);expect(slower.eta).toBeLessThanOrEqual(110.5);expect(slower.eta).toBeGreaterThan(102);expect(slower.completed).toBe(true);
   // (D173 fixed steps: the lowest step at or above the minimum cruise)
   const steps=OPERATIONS.atoSpeedStepsKmh,floor=steps?Math.min(...steps.filter(k=>k>=OPERATIONS.sectionCruiseMinKmh)):OPERATIONS.sectionCruiseMinKmh;
   expect(sectionCruise(1000,15,10000,80/3.6)).toBeCloseTo(floor/3.6,2);
@@ -471,8 +473,9 @@ describe('driver controls and physical enable',()=>{
   // baseline (3833.4 - 3692.8); D137 padding leaves both minimum tables intact.
   // D171 portal at 52500 m and the elevated 60/HTS–airport 50 limits: 148.4 s.
   // D173 soft stop: the final release already approaches the platform slowly,
-  // so the 50 km/h platform cap costs less: 122.2 s.
-  expect(capped.dn.reduce((a,b)=>a+b,0)-minimum.dn.reduce((a,b)=>a+b,0)).toBeCloseTo(122.2, 1);
+  // so the 50 km/h platform cap costs less: 122.2 s. D249 measured traction 0.93 and a 1.25 s
+  // final release (faster approach, so the cap costs more again): 130.6 s.
+  expect(capped.dn.reduce((a,b)=>a+b,0)-minimum.dn.reduce((a,b)=>a+b,0)).toBeCloseTo(130.6, 1);
   expect(OPERATIONS.platformPassKmh).toBe(45);expect(OPERATIONS.platformStopKmh).toBe(Infinity);
  });
  it('ATO far ahead of time spends only the planned section run; behind a late follower it spends none',()=>{

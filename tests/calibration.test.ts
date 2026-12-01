@@ -112,7 +112,7 @@ describe('D74 diagram ATO levels',()=>{
   }
   expect(levelBand(1)).toEqual({band:0,lower:0});expect(levelBand(2)).toEqual({band:5/3.6,lower:0});
   expect(levelBand(3)).toEqual({band:10/3.6,lower:6.5/3.6});expect(levelBand(4)).toEqual({band:10/3.6,lower:9.5/3.6});
-  expect(OPERATIONS.sectionRunAllowanceS).toBe(18.7);
+  expect(OPERATIONS.sectionRunAllowanceS).toBe(21.6); // D249: 18.7 + the measured-physics gain 2.91 s
  });
  it('chooses levels at interval departure, including a trip crossing into the night band',()=>{
   const s=make(),departure=20*3600+29*60+55;

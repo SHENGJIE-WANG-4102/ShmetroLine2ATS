@@ -235,7 +235,10 @@ export function utoRetreatEffort(sim:Sim,tr:Train) {
   // footprint after the car is already back and can create a false overrun.
   if(atTarget&&tr.v<.05){tr.reverser=1;tr.notch=-7;return;}
   tr.reverser=-1;
-  tr.notch=atTarget?-7:tr.v>Math.min(OPERATIONS.reverseKmh/3.6-.2,Math.sqrt(remaining*.7))?-4:2;
+  // Traction decays at PERF.jerk after release, so the speed still grows by
+  // a²/2j: cut early enough that the jerk-limited tail stays under the limit.
+  const coast=tr.v+Math.max(0,tr.a)**2/(2*PERF.jerk);
+  tr.notch=atTarget?-7:coast>Math.min(OPERATIONS.reverseKmh/3.6-.2,Math.sqrt(remaining*.7))?-4:2;
 }
 export function utoDoorWarningReady(sim:Sim,tr:Train):boolean {
   if(!unattended('doorClose')||!OPERATIONS.uto||tr.mode!=='DTO')return true;

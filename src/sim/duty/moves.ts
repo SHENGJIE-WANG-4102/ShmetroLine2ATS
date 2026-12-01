@@ -14,7 +14,7 @@ export interface LeadBooking { st: number; move: LeadMove; trip?: number }
 import { plannedDwell } from '../calibration';
 import {
   addTo, buildStops, carryingStops, passesOpenStation, connectionSafe, depotLeadLink, depotStartTime,
-  dwellFactorAt, entryStation, exitStation, frontTurnClear, inboundWindow, inOuterAlternation,
+  dwellFactorAt, entryStation, exitStation, frontTurnClear, inboundWindow, inOuterAlternation, reversingEntry, PORTAL_APPROACH,
   minTurn, outboundWindow, overnightPlaces, storageArrivalBerth, terminalCapacity, terminalOverflows,
   tailOrderClear, turnbackAt, DepIndex, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CARRY_MOVES, OPENING, CORE_W, CORE_E,
   TEMPLATES, periodAt, openingAnchors, DEPOT_ENTRY_CLEAR, depotMoves, terminalOccupancy, portalReversal, INTERMEDIATE_WAIT,
@@ -204,6 +204,8 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     if (commit) { list.push(held); places.set(st, list); }
     return true;
   };
+  /** a stand fixed before any duty is fitted (a base plan's, a draft-chained turn's): held without a check */
+  const hold = (st: number, from: number, to: number) => places.set(st, [...(places.get(st) ?? []), { from, to: to + clearAfter(st), dep: to }]);
 
   // ---- the yards: depots and line storage places
   const yards: Yard[] = topo.depots.map((dp, d) => ({ id: d, depot: d, station: -1, stock: Math.min(ctx.initialStock?.[d] ?? dp.capacity, dp.capacity), sent: 0, name: dp.name }));
@@ -302,9 +304,16 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     return lead === undefined || inbound.every(m => m.depot !== depot || depotLeadLink(topo, depot, true, m.dir) !== lead || clear <= m.from || start >= m.to);
   };
   const entryClear = (depot: number, dir: TrackDir, to: number, stops: PlanStop[]) => {
-    const [from, until] = inboundWindow(topo, depot, { to, stops });
+    const [from, until] = inboundWindow(topo, depot, { dir, to, stops });
     const lead = depotLeadLink(topo, depot, true, dir);
     if (!leadRoom(entryStation(topo, depot, dir), { move: { depot, link: lead, window: [from, until], entry: { dir, station: to, arr: stops.at(-1)!.arr } } })) return false;
+    // D250: returns that change ends on the junction platform go one at a time, approach to lead
+    // (the runtime lets the next in only once the last has left the platform and its crossover: 淞虹路
+    // 夜间 4 min 一列排不下，实际约 5.5 min一列，见诊断 91061)
+    // (each from its approach to the platform until it has cleared the lead)
+    const approach = stops.at(-1)!.arr - PORTAL_APPROACH;
+    if (OPERATIONS.serialReversingEntries?.includes(topo.depots[depot].key) && reversingEntry(topo, depot, { dir, to, stops })
+      && !inbound.every(m => m.depot !== depot || m.dir !== dir || m.st !== to || until <= m.arr - PORTAL_APPROACH || approach >= m.to)) return false;
     return lead === undefined || outbound.every(m => m.depot !== depot || depotLeadLink(topo, depot, false, m.dir) !== lead || m.to <= from || m.from >= until);
   };
   const exits: { yard: number; at: number }[] = [];
@@ -923,7 +932,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
    * stock now and the events still to come. */
   const seeded = new Map<number, { exit?: (typeof exits)[number]; out?: (typeof outbound)[number]; entry?: (typeof inbound)[number] }>();
   const seedBase = (plan: Plan, live?: { at: number; levels: number[]; departed: number[]; done: number[] }) => {
-    for (const [st, list] of terminalOccupancy(plan)) places.set(st, [...(places.get(st) ?? []), ...list.map(o => ({ from: o.from, to: o.to + clearAfter(st), dep: o.to }))]);
+    for (const [st, list] of terminalOccupancy(plan)) for (const o of list) hold(st, o.from, o.to);
     if (live) for (const y of yards) if (y.depot >= 0) y.stock = live.levels[y.depot];
     for (const m of depotMoves(plan.blocks, plan.trips, ctx)) {
       if (live && (live.done.includes(m.block) || m.delta < 0 && live.departed.includes(m.block) || m.time < live.at)) continue;
@@ -952,7 +961,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
 
   return {
     E, lineEnd, factor, arr, dep, live, services, leavingFrom, lineEndStand, throughMin, waitLimit, openers, index, slot, lastService, POSITIONING,
-    addMove, startOf, endOf, link, places, standbyPlaces, reserve, yards, asTrip, safe, moveStops, outerQuiet, exitClear, entryClear,
+    addMove, startOf, endOf, link, places, standbyPlaces, reserve, hold, yards, asTrip, safe, moveStops, outerQuiet, exitClear, entryClear,
     exits, inbound, outbound, addExit, addInbound, dropInbound, fitBefore, fitAfter, toward, depotDir, position, lowest, canDraw, canTake,
     feed, distanceTo, idleYard, dropHeld, releasable, homeBy, join, seedBase, unseed, clearAfter, leadMoves, stationedStandby, storedSpare,
     get redirecting() { return redirecting; }, set redirecting(v: typeof redirecting) { redirecting = v; },

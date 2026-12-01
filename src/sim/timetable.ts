@@ -1926,13 +1926,30 @@ export function depotLeadsConflict(topo: Topology, depot: number, entry: TrackDi
   return ins.has(p.exit.DN.path) || ins.has(p.exit.UP.path);
 }
 
-export function inboundWindow(topo: Topology, depot: number, last: Pick<Trip, 'to' | 'stops'>): [number, number] {
+/** 【假设】a return that changes ends on its junction platform holds that platform's approach from
+ * about this long before its arrival (s): the next such return may not run in behind it (runtime
+ * 91061: home signal to the platform stop ~50–60 s) */
+export const PORTAL_APPROACH = 60;
+
+/** Whether this return changes ends on the junction platform before it enters (portals.entry). */
+export function reversingEntry(topo: Topology, depot: number, last: Pick<Trip, 'to' | 'stops'> & { dir?: TrackDir }): boolean {
+  const prev = last.stops.at(-2)?.st;
+  const dir = last.dir ?? (prev === undefined ? undefined : ahead('DN', prev, last.to) ? 'DN' : 'UP');
+  const portal = dir && topo.depots[depot].portals.entry[dir];
+  return !!portal && portal.reverse && portal.station === last.to;
+}
+
+export function inboundWindow(topo: Topology, depot: number, last: Pick<Trip, 'to' | 'stops'> & { dir?: TrackDir }): [number, number] {
   const d = topo.depots[depot];
   const distance = Math.abs(topo.stations[last.to].chain - d.junctionChain);
   const arr = last.stops.at(-1)!.arr;
   const transfer = d.transferPaths[0].links.reduce((sum, id) => sum + topo.links[id].len, 0);
   const work = OPERATIONS.depotLeadWork?.[d.key]?.entryS ?? 0;
-  return [arr + 15 + Math.max(0, distance - 1500) / 20, arr + 15 + distance / 20 + (transfer + LINE_INFO.trainLength) / (25 / 3.6) + 25 + work];
+  // D250: a return that changes ends on the platform stands there for the change of ends
+  // (PORTAL_REVERSE, as an exit does) before it runs back over the lead
+  const reverse = reversingEntry(topo, depot, last) ? PORTAL_REVERSE : 0;
+  return [arr + 15 + Math.max(0, distance - 1500) / 20,
+    arr + 15 + distance / 20 + (transfer + LINE_INFO.trainLength) / (25 / 3.6) + 25 + work + reverse];
 }
 
 /** A reversing exit occupies the conversion track until it can reach and
@@ -3159,7 +3176,11 @@ const HOLD_CLEAR = 120;
  * cannot (plannedWaitBerth's safe waiting point: 嘉定北下行尾轨 lies across the way into 城北路停车场);
  * Infinity when every one can */
 function longWaitPlaces(topo: Topology, st: number): number {
-  const tracks = topo.stations[st].turnbackBerths.filter(b => topo.berths[b].kind !== 'platform');
+  // (a station that turns only on platform tracks, e.g. a middle track beside two platforms, holds
+  // its long waits there: no more at once than such tracks)
+  const all = topo.stations[st].turnbackBerths, sidings = all.filter(b => topo.berths[b].kind !== 'platform');
+  if (!sidings.length) return all.length || Infinity;
+  const tracks = sidings;
   const safe = tracks.filter(b => safeWaitingPoint(topo, b, LINE_INFO.trainLength, { turnbackLead: turnbackLeadBerth(topo, b) }));
   return safe.length < tracks.length ? safe.length : Infinity;
 }

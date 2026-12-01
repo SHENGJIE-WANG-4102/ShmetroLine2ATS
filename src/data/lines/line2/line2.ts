@@ -537,10 +537,12 @@ export const OPERATIONS = {
   // User-confirmed separate normal entry/exit; a reverse exit still shares
   // the actual entry path. Other yards retain their existing slot model.
   depotLeadConflictScope: { CSD: 'path' } as const,
+  serialReversingEntries: ['BZL', 'LYD', 'CSD'],
   /** Fixed seconds allowance over the minimum ATO run per stopping section (s). */
   // 用户决定（2026-10-23）：停站区间统一固定富余秒数（当时22.5 s，与原最短走行合成实测/官方区间时分）。
   // D173：软起步、软停车让最短 ATO 走行每区间平均多 3.8 s（2.6～4.1 s），富余相应减为 18.7 s，图上区间时分不变。
-  sectionRunAllowanceS: 18.7,
+  // D249：按加速度计实测改加速度、冲击率和软起停，最短走行每区间少 2.6～3.2 s（平均 2.91），富余加回为 21.6 s，图上区间时分不变。
+  sectionRunAllowanceS: 21.6,
   // 【假设】沿用原ATS试探规则的12km/h，避免用极低速消耗富余；非ATP最低速度。
   sectionCruiseMinKmh: 12,
   /** D173 用户决定（2026-11-04）：ATO 限速调整与临时限速只用固定档，5 km/h 步进；进站制动曲线不套档位。 */

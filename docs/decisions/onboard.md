@@ -132,7 +132,7 @@
 
 ## D120 试玩审查修正：统一走行余量、停站目标与起步条件
 
-> 状态（2026-11-22 核对）：统一 `runMargin=0.20` 已被 D137 换成每区间固定富余 `OPERATIONS.sectionRunAllowanceS`（现值 18.7 s，D173）；`atoEndChange` 已被 D138 的 `atoDriverWork` 替代。本条的停站目标、`dwellUntil` 与起步条件部分仍有效。
+> 状态（2026-11-22 核对）：统一 `runMargin=0.20` 已被 D137 换成每区间固定富余 `OPERATIONS.sectionRunAllowanceS`（D173 定 18.7 s，D249 起 21.6 s）；`atoEndChange` 已被 D138 的 `atoDriverWork` 替代。本条的停站目标、`dwellUntil` 与起步条件部分仍有效。
 
 2026-10-22，按 `docs/handoff-playtest-1022.md` 末尾九条审查意见修正。以下内容覆盖 D119 中逐区间补偿表、保持计划哈希不变、规划门预算的绕写和取消巡航下限的结论；D119 的旧验证数字保留作历史，不能当作本版结果。
 
@@ -491,3 +491,25 @@ npx tsx scripts/fuzz-day.ts 103 --level 3 --wind 1 --density 3:4 --day-type week
   - `tests/driver.test.ts`：D240 那条加一个先后倒过来的后车（图定比本车早 60 s 到、晚点 140 s），预算仍为 0。
   - `tests/field-calibration.test.ts`「CM advisory … responds to the budget」：原来加 120 s 余量、期望计划用时变长；D240 起区间余量超过本区间计划时分的部分不在区间里用，这条一直失败（D240 落地时漏跑）。改为少给 20 s，期望用时变短、切换速度不降。
 - 改动的公共文件：`src/sim/calibration.ts`、`src/sim/ats.ts`、`src/sim/movement.ts`、`src/data/simulationExtras.ts`，以及 `src/data/lines/line2/simulationExtras.ts`、`src/data/lines/line14/simulation.ts`（只删掉不再用的 `maxEarlyHold`）。只改运行时，三条线的运行图不变。2、14 号线运行时也变：早到超过 10 s 的车现在等到发车点。
+
+## D249 2、14 号线加减速改用实测曲线（2026-12-01，用户决定）
+
+- 起因：用户给了加速度计实测（`reference/line2/Measured_Data/Train_Performance`，02A05 7 段；`reference/line14/Measured_Data/Train_Performance`，桂桥路一带 5 段），要求「尽可能拟合曲线」（2026-12-01）。
+- 2 号线（`src/data/lines/line2/physics.ts`）：
+  - `atoAccelMax` 0.85→0.93（起步平台 0.90–0.97）。取代 D135 由录音低速拟合的 0.85。
+  - 软起步 0～8 km/h 内由 0.6 升到平台（原 0～10 km/h、0.35，D173【假设】）。
+  - 软停车 `releaseS` 5.5→1.25 s：实测制动保持约 0.8 到约 3 km/h，电制动退出后约 1 s 内停稳。1.25 = bPlan/jerk，再短松闸冲击率就超过 jerk。取代 D173 的 5.5 s（用户决定，2026-12-01）。
+  - `jerk` 0.75→0.6（起步 0.25–0.6，制动建立 0.5–0.67）。`bPlan` 0.75 不变（实测全程平均约 0.75，平台约 0.8）。
+- 14 号线（`src/data/lines/line14/physics.ts`）：`atoAccelMax` .85→.83，`bPlan` .75→.52（常用制动平台 0.57–0.63，全程平均 0.51–0.55），`jerk` .75→.4，软起步 0～3 km/h 内 0.45，软停车 4 s（停车前约 5 km/h 降到约 0.25 走最后约 3.4 s）。jerk 取起步实测 0.4，不取制动的 0.25：0.25 会让 RM 冲过 25 km/h。
+- 11 号线（`src/data/lines/line11/physics.ts`）继承 14 号线 `performance`，这次把 `jerk` 钉回 0.75、不带软起步，11 号线保持原样（不钉的话 14A01 实测数会漏进 6A，工作日排图出 3 条错）。
+- 区间时分不变：物理最短走行变了，富余跟着让，区间总时分仍对录音和官方锚点。
+  - 2 号线：每段最短走行多 2.6–3.2 s（均值 2.91）。`running.ts` 每段 `allowanceS` 加上本段在本等级的差值；默认 `sectionRunAllowanceS` 18.7→21.6。
+  - 14 号线：每段多约 8.4 s，`sectionRunAllowanceS` 16→7.6。
+- 公共代码 `src/sim/uto.ts` `utoRetreatEffort`：无人驾驶的退行牵引按「当前速度 + a²/2·jerk」判断何时撤牵引。原来固定留 0.2 m/s 余量，jerk 降到 0.4 后撤牵引后速度还会涨，冲过退行限速触发 `退行超速防护`。改为预计撤牵引后的余速，ATP 检查不放宽。
+- 测试预期变更：
+  - `tests/ato-profile.test.ts`：末端减速 < 中段的 0.7（原 0.5，软停车变短）；停车前 1 s 速度 0.5–3.5 km/h（原 0.1–0.5，实测约 3 km/h 才松）；normal.eta ≤110.5 且 >102（原 |eta−110|<0.5，5 km/h 定速档下区间只会早到不会晚到）。
+  - `tests/driver.test.ts`：slower.eta 同上；capped 与 minimum 的差 122.2→130.6（加速度和冲击率变了）。
+  - `tests/field-calibration.test.ts`：arrivalDelta 下限 −8→−12（淞虹路→虹桥2号航站楼现早到 10.7 s，原因同上）。
+  - `tests/calibration.test.ts`：默认富余 18.7→21.6。
+- 验证：两种日型 2 号线 0 错；14 号线工作日 2 条警告与改前相同、周末 0 错；首末班和改前一致（区间时分只差 ±0.1 min 取整）。高德不合格格 7→8，多出的一格是 D250 的结果，不是本条。
+- 没做：实测惰行约降到 35 km/h，模型惰行下限 `sectionCoastMinKmh` 60 没动。

@@ -144,7 +144,10 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   autoDoorOpenDelay: [0.5, 1.5], // 同2号线，同为8A自动门动作预算【假设】，无14A01实测
   reverseKmh: 5, // 用户决定：沿用人工退行限速
   depotDoorTests: { FBD: { beforeSignal: 5 }, GQD: { beforeSignal: 5 } }, // 【假设】未建库内试验线，以出段信号前5米代替
-  sectionRunAllowanceS: 16, // 【假设】物理最短走行之上统一16秒，联合停站拟合官方120锚点；不是逐段补时刻
+  serialReversingEntries: ['FBD', 'GQD'], // D250
+  // 【假设】物理最短走行之上统一富余，联合停站拟合官方120锚点；不是逐段补时刻。
+  // D249：加减速改用 12-01 实测后最短走行每段多约 8.4 s（7.6～8.4 s，均值 8.36），富余 16→7.6 s，全程不变。
+  sectionRunAllowanceS: 7.6,
   sectionCruiseMinKmh: 12, sectionCoastMinKmh: 60, passRunMargin: .16, // 同2号线：通用ATO数值积分预算【假设】
   autoStartDelay: [1, 2], // 【假设】FAM自动发车确认延时
   atoDriverWork: { postLockExtraS: 0, turnbackExtraS: { rear: 0, front: 0 }, turnbackDoorCycles: { rear: 1, front: 1 }, legacyEndChangeS: 45 }, // 【假设】FAM不叠加司机作业；人工换端45秒

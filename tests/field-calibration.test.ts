@@ -92,8 +92,9 @@ describe('field section measurement harness', () => {
       expect(row.stopDistanceUnavailableFraction).toBe(0);
       // D173 fixed 5 km/h ATO steps (user): between two steps the longer coast
       // ends at the 60 km/h coast floor, so the train may arrive early (measured
-      // 7.2 s at 75 km/h and 4.3 s at 70 km/h); it is never late.
-      expect(row.arrivalDeltaS!).toBeLessThan(1);expect(row.arrivalDeltaS!).toBeGreaterThan(-8);
+      // 7.2 s at 75 km/h and 4.3 s at 70 km/h); it is never late. D249: with the measured
+      // traction and stop (faster) the early arrival grows: 淞虹路→虹桥2号航站楼 10.7 s (was −8 bound).
+      expect(row.arrivalDeltaS!).toBeLessThan(1);expect(row.arrivalDeltaS!).toBeGreaterThan(-12);
       expect(OPERATIONS.atoSpeedStepsKmh).toContain(Math.round(row.cruiseMedianKmh!));
     });
 

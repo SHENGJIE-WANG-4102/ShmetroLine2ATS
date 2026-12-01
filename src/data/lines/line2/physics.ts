@@ -3,9 +3,9 @@ import type { SimulationExtras } from '../../simulationExtras';
 const PERF: SimulationExtras['physics']['performance'] = {
   /** max traction acceleration at low speed (m/s²) */
   aMax: 1.0,
-  /** 【假设】2025-08-04 改造后 02113 两段录音；低速拟合
-   * 0.893/0.804，均值 0.8485，0.85 为折中【假设】。 */
-  atoAccelMax: 0.85,
+  /** D249 实测（2026-12-01 02A05 加速度计 7 段）：起步平台 0.90–0.97，均值 0.93。
+   * 取代 D135 由 02113 录音低速拟合的 0.85。 */
+  atoAccelMax: 0.93,
   /** 【假设】Comfort thresholds, pending comparison with the measured coast. */
   atoSpeedHysteresis: 3 / 3.6,
   atoNeutralS: .5,
@@ -13,13 +13,15 @@ const PERF: SimulationExtras['physics']['performance'] = {
    * 不再在0.35m/s直接抹去末段：以更小的数值收敛阈值完成真实低速走行。 */
   atoBrakeRampFraction: .25,
   atoStopSnap: { speed: .03, distance: .03, margin: .01 },
-  /** D173 用户（2026-11-04）：起步要先小加速度，0～10 km/h 内由 0.35 线性升到 atoAccelMax。【假设】数值。 */
-  atoSoftStart: { speed: 10 / 3.6, accel: .35 },
-  /** D173 用户（2026-11-04）：末端减速太快（DMI 2 直接到 0）。制动保持 bPlan，最后约 5.5 s 线性松到 0
-   * （约从 7 km/h 起）。【假设】依据 11-02 录音 02A05 末段制动声 5～9 s（中、低置信）。 */
-  atoSoftStop: { releaseS: 5.5 },
-  /** longitudinal jerk limit in traction and service braking; not under EB (m/s³, GB/T 7928 6.13) */
-  jerk: 0.75,
+  /** D249 实测：起步约 0.5 s 内到 0.6，约 3 s（约 8 km/h）升到平台。0～8 km/h 内由 0.6 线性升到 atoAccelMax。 */
+  atoSoftStart: { speed: 8 / 3.6, accel: .6 },
+  /** D249 实测（录音证实）：制动一直保持约 0.8 到约 3 km/h，电制动退出，最后约 1 s 内松下来停稳。
+   * 取代 D173 的 5.5 s（11-02 录音末段制动声推的，中低置信）；用户 2026-12-01：尽可能拟合实测曲线。
+   * 取 bPlan/jerk = 1.25 s：再短，松闸冲击率就超过 jerk（实测松闸其实约 0.9 m/s³，是电制动退出，不受控）。 */
+  atoSoftStop: { releaseS: 1.25 },
+  /** longitudinal jerk limit in traction and service braking; not under EB (m/s³, GB/T 7928 6.13).
+   * D249 实测：起步 0.25–0.6，制动建立 0.5–0.67。 */
+  jerk: 0.6,
   /** max service brake (m/s²) */
   bService: 1.0,
   /** braking rate used by ATO planning (comfort) */
