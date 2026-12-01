@@ -50,15 +50,15 @@ function defaultScale(): number {
  * Overview geometry for a viewport: wrap the line over the number of rows
  * that lets the whole line be seen at the largest zoom (1 = full size).
  */
-/** drawnWidth: the width the drawing actually came out at (rows stretched to their platforms and
- * tracks), for a fixed row count to fit its rows' height to the zoom that width allows */
-function overviewParams(topo: Topology, vw: number, vh: number, zone = -1, drawnWidth?: number): GeomParams {
+/** drawn: the width the drawing actually came out at on its rows (rows stretched to their platforms
+ * and tracks), for a packed overview to fit its rows' height to the zoom that width allows */
+function overviewParams(topo: Topology, vw: number, vh: number, zone = -1, drawn?: { width: number; rows: number }): GeomParams {
   const [lo, hi] = lineWindow(topo);
   // one ZC area (D188): its own stretch of line, twice the overview's room, intervals to length
   const z = topo.zones[zone];
   const a = z ? Math.max(lo, z.chainFrom) : lo, b = z ? Math.min(hi, z.viewChainTo) : hi;
   const NEED = LINE.ui.overviewWidth * (z ? 0.5 : 1); // world width the whole line needs for readable station names
-  const fixed = z ? undefined : LINE.ui.overviewRows;
+  const packed = z ? undefined : LINE.ui.overviewRows;
   const BASE = 500; // minimum row height
   const PAD = 80; // room for the first row's windows / last row's names when zoomed out
   let rows = 1;
@@ -70,12 +70,19 @@ function overviewParams(topo: Topology, vw: number, vh: number, zone = -1, drawn
   // spare height goes into the rows (more room for the label bands around the tracks)
   let fits = rows * BASE <= vh;
   let rowH = Math.min(BASE + 160, Math.floor(fits ? vh / rows : (vh - 2 * PAD) / (rows * best)));
-  if (fixed) {
-    // a line drawn on a fixed number of rows: rows packed closer (FIXED_BASE), and the rows share
-    // the whole height at the zoom the width or that height allows, nothing left above or below
+  if (packed !== undefined) {
+    // a packed overview: rows packed closer (FIXED_BASE) and sharing the whole height at the zoom
+    // the width or that height allows, nothing left above or below; of several allowed counts the
+    // one with the largest zoom (a lower view, e.g. with the diagram strip open, takes fewer rows)
     const FIXED_BASE = 380;
-    rows = fixed;
-    best = Math.min(1, vw / Math.max(vw, drawnWidth ?? NEED / rows), vh / (rows * FIXED_BASE));
+    // (the count is chosen by its uncapped fit: on a large view every count reaches full size)
+    const fit = (n: number, width: number) => Math.min(vw / width, vh / (n * FIXED_BASE));
+    if (drawn) rows = drawn.rows;
+    else {
+      let bestFit = 0;
+      for (const n of typeof packed === 'number' ? [packed] : packed) if (fit(n, NEED / n) > bestFit + 1e-3) { bestFit = fit(n, NEED / n); rows = n; }
+    }
+    best = Math.min(1, vw / Math.max(vw, drawn?.width ?? NEED / rows), vh / (rows * FIXED_BASE));
     rowH = Math.floor(vh / (rows * best));
     fits = true;
   }
@@ -267,7 +274,7 @@ export class App {
     let geom = new Geometry(this.topo, p);
     // a fixed row count fills the height at the zoom the drawn width really allows
     if (LINE.ui.overviewRows && !p.lengthScale) {
-      const fitted = overviewParams(this.topo, this.R.view.w, this.R.view.h, -1, geom.width);
+      const fitted = overviewParams(this.topo, this.R.view.w, this.R.view.h, -1, { width: geom.width, rows: p.rows });
       if (fitted.rowH !== p.rowH) { p = fitted; geom = new Geometry(this.topo, p); }
     }
     const handlers: ViewHandlers = {
