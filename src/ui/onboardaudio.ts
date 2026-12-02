@@ -42,8 +42,10 @@ export function onboardSoundEnabled(frame: OnboardAudioFrame): boolean {
  * nothing new but does not cut a phrase already playing. */
 const announces = (tr: StationTrain) => tr.inService && !tr.failed;
 /** Standing still away from a station stop (signal, EB, failure): D102.
- * A failed revenue train still has its PA, unlike the station calls. */
-const held = (tr: StationTrain) => tr.inService && tr.v <= .05 && (tr.phase === 'run' || tr.phase === 'failed');
+ * A failed revenue train still has its PA, unlike the station calls. Standing at the
+ * platform it calls at with the doors shut (waiting for the start or a route) is no
+ * stop between stations (user 2026-12-03, D255). */
+const held = (tr: StationTrain) => tr.inService && tr.v <= .05 && !tr.atStation && (tr.phase === 'run' || tr.phase === 'failed');
 const visit = (tr: StationTrain) => `${tr.id}|${tr.trip}|${tr.direction}|${tr.nextStation}`;
 export function cabinVolumes(v: number): { rolling: number; idle: number } {
   const fraction = Math.min(1, Math.max(0, v) / (80 / 3.6));

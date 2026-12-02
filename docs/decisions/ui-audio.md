@@ -445,10 +445,16 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 没做（留到以后改运行逻辑时一起做，用户决定 2026-11-30）：进路终点后的保护区段（黄色）。
 - 改动的公共文件：`src/ui/theme.ts`、`src/ui/store.ts`、`src/ui/trackview.ts`、`src/ui/header.ts`、`src/ui/app.ts`、`src/ui/help.ts`、`vite.config.ts`；`src/sim/model.ts`（`SEC.CLAIM`）、`src/sim/engine.ts`（快照）、`src/sim/interlocking.ts`（`routeSectionClaimed`），这三处只给界面显示用。运行图和运行时不变。
 
-## D253 DMI：AM 等按 ATO 时也给起步箭头；表盘下方固定 DTO-CBTC；ATO、CM 门控显示 AM（2026-12-03）
+## D253 DMI：AM 等按 ATO 时也给起步箭头；表盘下方固定 DTO-CBTC；门控 DTO AA、ATO AM、CM/RM MM（2026-12-03）
 
 - 起步箭头改用 `departureCue`（`src/ui/departCue.ts`），和驾驶台 ATO 灯同一个判据：DTO、CM 允许动车时，或 AM 关好门等司机按 ATO 启动时，都显示黄色起步箭头。原先只看 `startCue`，AM 等按钮这段时间不显示（用户 2026-12-03 截图：016-4003 在远东大道）。
 - 表盘下方 B/M 轮旁边的文字固定为 `DTO-CBTC`（用户决定，2026-12-03）。右上角的驾驶模式和等级仍按实际变化。写成线路数据 `LineUiData.dmiModeLabel`，只有 2 号线填了；不填就显示实际的模式-等级。
-- 门控模式：DTO 显示 AA（自动开、自动关），ATO（AM）和 CM 显示 AM（自动开、人工关，即半自动），其余显示 MM（用户决定，2026-12-03）。
-- 卡斯柯资料：驾驶模式叫 AM/CM/RM，其中 AM 就是自动驾驶，俗称 ATO，所以右上角显示「AM」是对的。【假设】一篇 TACS 介绍文章说 CM 下只支持人工门控（MM），和用户的说法不一样；这里按用户的说法做。如果有现场照片显示 CM 下门控是 MM，就改回去。
+- 门控模式：DTO 显示 AA（自动开、自动关），ATO（AM）显示 AM（自动开、人工关，即半自动），CM（ATPM）、RM 和其余模式显示 MM（人工开关）（用户决定，2026-12-03）。
+- 卡斯柯资料：驾驶模式叫 AM/CM/RM，其中 AM 就是自动驾驶，俗称 ATO，所以右上角显示「AM」是对的。一篇 TACS 介绍文章说 CM 下只支持人工门控（MM），用户确认 ATPM/CM/RM 下全人工开关门。
 - 改动的公共文件：`src/ui/dmi.ts`、`src/data/ui.ts`（`dmiModeLabel`）。运行图和运行时不变。
+
+## D255 车厢「因故稍作停留」广播只在站间停车时播（2026-12-03，用户反馈）
+
+- 问题：用户反馈，列车在站台里关好门、还没动车时，也会播「本次列车因故将稍作停留」。原因是 `held` 只看车停着且处于 run 阶段；停站结束、关门后等 ATO 启动或等进路，也属于 run 阶段，停满 5 s 就开始播。
+- 定了什么：停在本次停靠站的站台上（`StationTrain.atStation`）不算站间停车，不播。区间里因信号、紧急制动、故障停车照旧，5 s 后播、每 45 s 重复（D102）。
+- 改动的公共文件：`src/ui/onboardaudio.ts`；测试 `tests/stationaudio.test.ts` 增加「站台关门等待不播」一条。只改界面，不影响运行图和运行时。

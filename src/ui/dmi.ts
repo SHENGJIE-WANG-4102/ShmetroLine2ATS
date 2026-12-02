@@ -369,10 +369,10 @@ export class Dmi {
     }
     const psd = d?.psd ?? 'none';
     // door mode (no bar on the photo): AA 自动开自动关 under DTO; AM 自动开人工关（半自动）under
-    // ATO (AM) and CM (用户 2026-12-03); MM 人工开关 otherwise
+    // ATO (AM); MM 人工开关 under CM (ATPM), RM and otherwise (用户 2026-12-03)
     c.fillStyle = C.white;
     c.font = `bold 42px ${FONT}`;
-    c.fillText(t.mode === 'DTO' ? 'AA' : t.mode === 'AM' || t.mode === 'CM' ? 'AM' : 'MM', 527, 400);
+    c.fillText(t.mode === 'DTO' ? 'AA' : t.mode === 'AM' ? 'AM' : 'MM', 527, 400);
     const pc = psd === 'fault' ? C.red : psd === 'bypass' ? '#ff9a2a' : C.yellow;
     // 用户实拍（2026-11-02）：站台门图标在车门开好以后才出现，关门锁闭后消失；故障、旁路照常显示
     for (const x of psd === 'fault' || psd === 'bypass' ? [669, 691] : (psd === 'open' || psd === 'closing') && d?.doorsDone ? [663, 697] : []) {

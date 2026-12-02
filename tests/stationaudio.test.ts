@@ -555,6 +555,8 @@ describe('selected train interior audio', () => {
   });
   it('keeps quiet at a station stop, for an empty train, and restarts the wait after moving', () => {
     expect(stand(planner(), 100, 200, { phase: 'dwell' })).toBe(0);
+    // doors shut at its platform, waiting for the start or a route (D255)
+    expect(stand(planner(), 100, 200, { atStation: true })).toBe(0);
     expect(stand(planner(), 100, 200, { inService: false })).toBe(0);
     const p = planner();
     const moved = 100 + ONBOARD_HOLD_DELAY_S / 2;
