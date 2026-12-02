@@ -1601,7 +1601,7 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
   // carry passengers in the direction of the trip before or after them are part of that trip
   const positioning = SIMULATION.timetable.positioningRevenue;
   const runOn = { extend: SIMULATION.timetable.truncateHome, prefix: typeof positioning === 'object' ? positioning : undefined };
-  const draft = (homeFirst?: ReadonlySet<number>, matchHomes = false, rebalance: Pick<DutyInput, 'borrow' | 'deliver' | 'donors' | 'reference'> = {}) => {
+  const draft = (homeFirst?: ReadonlySet<number>, rebalance: Pick<DutyInput, 'borrow' | 'deliver' | 'donors' | 'reference'> = {}) => {
     const drafts: GenTrip[] = [];
     for (const request of requests) {
       const trip = addTo(drafts, request.dir, request.kind, request.from, request.to, request.stops.map(stop => ({ ...stop })), request.revenue, request.overlay);
@@ -1618,7 +1618,7 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
     }
     requested = drafts.map(trip => trip.stops[0].dep);
     spaceServiceDepartures(drafts, anchors, requested);
-    return { drafts, ...planDuties({ ctx, trips: drafts, periods, locked, reservedStarts, fixedEnds, stableStarts, homeFirst, matchHomes, requestedDeps: requested, runOn, ...rebalance }) };
+    return { drafts, ...planDuties({ ctx, trips: drafts, periods, locked, reservedStarts, fixedEnds, stableStarts, homeFirst, requestedDeps: requested, runOn, ...rebalance }) };
   };
   // Yard rebalancing (用户决定 2026-11-13): the first pass also probes. A
   // departure no yard can supply for want of a car borrows one at the nearest
@@ -1629,19 +1629,15 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
   // for another plan. With the usual stock no departure fails, nothing is
   // borrowed and the first pass is the plain one.
   const solve = () => {
-    let pass = draft(undefined, false, { borrow: true });
+    let pass = draft(undefined, { borrow: true });
     const lent = pass.ledger.lent;
     const rebalance = lent.length ? { deliver: lent.map(l => ({ depot: l.depot, before: l.at })), donors: pass.ledger.spare, reference: pass.ledger.leads } : {};
-    if (lent.length) pass = draft(undefined, false, rebalance);
+    if (lent.length) pass = draft(undefined, rebalance);
     // A car the day left without a home goes home first in a second pass,
     // before the exits it collided with are fitted (D178: no cross-yard
     // lending; a car with no room nearby runs home empty after the service).
     const homeFirst = pass.ledger.homeless.length ? new Set(pass.ledger.homeless) : undefined;
-    if (homeFirst) pass = draft(homeFirst, false, rebalance);
-    // The evening cars go home in the balanced order (depotReturns); when that
-    // leaves a yard's count open, they are matched to the yards' counts.
-    const open = (p: typeof pass) => p.ledger.exits.reduce((sum, n, d) => sum + Math.abs(n - p.ledger.returns[d]), 0);
-    if (open(pass)) { const matched = draft(homeFirst, true, rebalance); if (open(matched) < open(pass)) pass = matched; }
+    if (homeFirst) pass = draft(homeFirst, rebalance);
     return pass;
   };
   return finish(solve());

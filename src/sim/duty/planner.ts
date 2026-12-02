@@ -25,8 +25,8 @@ import {
   TEMPLATES, periodAt, DEPOT_ENTRY_CLEAR, inboundWindow, outboundWindow, noDepotReturnBefore,
 } from '../timetable';
 import { originStandAt } from '../calibration';
-import { OPERATIONS, STATIONS } from '../../data/current';
-import { ahead } from '../topology';
+import { OPERATIONS, STATIONS, LINE_INFO } from '../../data/current';
+import { ahead, chainAhead } from '../topology';
 import { matchPool } from './pool';
 import { createMoves, THROUGH_MIN, dutyDebugOn, dutyDebug, setTrace, getTrace, T, fmt, type Car, type Want, type Yard, type LeadBooking, type RunOn } from './moves';
 
@@ -52,9 +52,6 @@ export interface DutyInput {
   stableStarts: ReadonlyMap<number, number>;
   /** arrivals a previous pass left without a home: they go home before exits are fitted */
   homeFirst?: ReadonlySet<number>;
-  /** match the evening cars to the cars each yard is owed (a further pass
-   * when the balanced order left a yard's count open) */
-  matchHomes?: boolean;
   /** probe (yard rebalancing): a departure no yard can supply for want of a car
    * borrows one at the nearest depot that then can; the plan is not used, only
    * its ledger (`lent`, `spare`) */
@@ -91,6 +88,19 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     standbyPlaces, reserve, yards, safe, exits, inbound, outbound, addExit, addInbound, position, feed, distanceTo, dropHeld, releasable, homeBy } = mv;
   /** the requested runs, before any duty joins or leaves one partway */
   const requestedEnd = new Map(services.map(t => [t.id, { to: t.to, at: arr(t) }]));
+  // D252: the last planned call at each station. A return may cut a run only
+  // where every station it drops still has a later call: the published last
+  // train and the last small-route call are never cut short for a depot move.
+  const lastCall = new Map<number, number>();
+  for (const t of services) if (t.revenue && !t.cancelled) for (const p of t.stops) if (p.stop)
+    lastCall.set(p.st, Math.max(lastCall.get(p.st) ?? -Infinity, p.arr));
+  /** `start`: check the calls before the cut (a trimmed origin), else after it */
+  const keepsCalls = (a: GenTrip, k: number, start = false) => {
+    const i = a.stops.findIndex(p => p.st === k);
+    if (i < 0) return false;
+    const range = start ? a.stops.slice(0, i) : a.stops.slice(i + 1);
+    return range.every(p => !p.stop || (lastCall.get(p.st) ?? -Infinity) > p.arr + 0.5);
+  };
   // 【假设】D178: past the last service of its direction a move boards nobody,
   // the drafted ones (fixed-run supply) as much as the ones fitted below
   for (const t of services) if (POSITIONING.has(t.kind) && !t.cancelled) {
@@ -302,6 +312,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     for (let i = 1; i < stops.length - 1; i++) {
       const k = stops[i].st;
       if (!outerCut(d.dir, k, true)) break;
+      if (!keepsCalls(d, k, true)) continue;
       d.from = k;
       d.stops = stops.slice(i).map(p => ({ ...p }));
       d.stops[0].arr = d.stops[0].dep;
@@ -326,6 +337,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     for (let i = stops.length - 2; i > 0; i--) {
       const k = stops[i].st;
       if (!outerCut(a.dir, k, false)) break;
+      if (!keepsCalls(a, k)) continue;
       a.to = k;
       a.stops = stops.slice(0, i + 1).map(p => ({ ...p }));
       a.stops.at(-1)!.dep = a.stops.at(-1)!.arr;
@@ -404,7 +416,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     const i = a.stops.findIndex(p => p.st === k);
     // a yard's declared return station is a boundary of its own (depotReturns)
     const declared = OPERATIONS.depotReturns.some(r => r.dir === a.dir && stationIndex(r.station) === k && depotIndex(topo, r.depot) === yard.depot);
-    if (i <= 0 || i >= a.stops.length - 1 || !(outerCut(a.dir, k, false) || declared && coreMayDrop(a, k)) || keepsThrough(a)) return false;
+    if (i <= 0 || i >= a.stops.length - 1 || !(outerCut(a.dir, k, false) || declared && coreMayDrop(a, k)) || keepsThrough(a) || !keepsCalls(a, k)) return false;
     const to = a.to, stops = a.stops;
     a.to = k;
     a.stops = stops.slice(0, i + 1).map(p => ({ ...p }));
@@ -445,21 +457,26 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   // on, so the yards' stock knows of it when the evening exits are fitted.
   // (A line storage place's night cars come from after its clock.)
   const storageClock = Math.min(...yards.filter(y => y.depot < 0 && y.after !== undefined).map(y => y.after!));
-  const retire = (car: Car, order: Yard[], first?: Yard): Yard | undefined => {
+  /** the first of `ys` the car reaches by a way that keeps its run, local ways before ways across the core */
+  const whole = (car: Car, ys: Yard[]): Yard | undefined => {
     let yard: Yard | undefined;
-    // the yard the car is matched to, by any way home (trimEnd counts its own return)
-    if (first) for (const across of [false, true]) {
-      mv.viaCore = across;
-      if (directReturn(car, first) || home(car, first)) yard = first;
-      else if (trimEnd(car, first)) { mv.viaCore = true; return first; }
-      if (yard) { mv.viaCore = true; returned.set(yard.id, (returned.get(yard.id) ?? 0) + 1); return yard; }
-    }
     for (const across of [false, true]) {
       mv.viaCore = across;
-      yard = order.find(y => directReturn(car, y)) ?? order.find(y => home(car, y));
+      yard = ys.find(y => directReturn(car, y)) ?? ys.find(y => home(car, y));
       if (yard) break;
     }
     mv.viaCore = true;
+    return yard;
+  };
+  // D252: a matched car keeps its run where it can: the matched yard, then
+  // any other yard still owed cars; only then is its run cut to reach the
+  // matched yard (each yard ends the day at its own count), and only after
+  // that may it go to a yard already full.
+  const retire = (car: Car, order: Yard[], first?: Yard): Yard | undefined => {
+    const owed = first ? order.filter(y => y !== first && due(y) > 0) : [];
+    let yard = (first && whole(car, [first])) ?? (owed.length ? whole(car, owed) : undefined);
+    if (!yard && first && trimEnd(car, first)) return first;
+    yard ??= whole(car, first ? order.filter(y => y !== first && !owed.includes(y)) : order);
     if (yard) returned.set(yard.id, (returned.get(yard.id) ?? 0) + 1);
     return yard;
   };
@@ -582,13 +599,24 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     }
   }
   const depots = yards.filter(y => y.depot >= 0);
-  const nearest = (st: number) => depots.slice().sort((a, b) => distanceTo(a, st) - distanceTo(b, st))[0].id;
+  // D252: a way home is ranked by its seconds: the run to the yard's entry
+  // along the line (a yard behind the car needs a change of ends first) and
+  // the change of ends an entry that reverses needs.
+  const changeEndsS = (OPERATIONS.terminalClearS ?? 0) + (OPERATIONS.rearTurnback?.changeEndsS ?? 0);
+  const homeS = (car: Car, y: Yard) => {
+    const en = entryStation(topo, y.depot, car.trip.dir);
+    const d = chainAhead(car.trip.dir, topo.stations[car.station].chain, topo.stations[en].chain);
+    const run = Math.abs(d ?? distanceTo(y, car.station)) / (LINE_INFO.maxSpeedKmh / 3.6);
+    return run + (d !== null && d < 0 ? changeEndsS : 0) + (topo.depots[y.depot].portals.entry[car.trip.dir].reverse ? changeEndsS : 0);
+  };
+  const nearest = (car: Car) => depots.reduce((a, b) => homeS(car, b) < homeS(car, a) ? b : a);
   const homing = spare.filter(c => c.trip.next === undefined && !endOf.has(c.trip.id)).sort((a, b) => arr(a.trip) - arr(b.trip));
-  const later = new Map(depots.map(y => [y.id, homing.filter(c => nearest(c.station) === y.id).length]));
+  const later = new Map(depots.map(y => [y.id, homing.filter(c => nearest(c) === y).length]));
   // Each yard ends the day at its own count: first find, without committing,
   // the ways home each car still has, and match the cars to the cars each
-  // yard is owed at the least total cost (D225). A car whose match no
-  // longer fits when its turn comes falls back to the balanced order below.
+  // yard is owed at the least total cost (D225, D252). The cars then go home
+  // in arrival order; one whose match no longer fits when its turn comes
+  // falls back to the balanced order below, and the rest are matched again.
   const matched = new Map<Car, Yard>();
   const rematch = (all: Car[]) => {
     matched.clear();
@@ -601,35 +629,34 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       if (y) idle.set(y.id, (idle.get(y.id) ?? 0) + 1);
       return !y;
     });
-    mv.dry = true;
-    // a way home costs its extra moves (straight in, a move, a cut run; one
-    // across the core more than any local one), then its length, counting
-    // more the later the car (an early one still runs in service, a late one
-    // runs empty): of two cars at one place, the earlier takes the farther yard
+    mv.dry = true; mv.viaCore = true;
+    // A car's ways home are a direct return at the yard's entry (it runs no
+    // further) and a move from where its run ends; only a car with neither is
+    // offered a cut run. A way costs its seconds, counted more the later the
+    // car: an early one still runs in service, a late one runs empty, so of
+    // two cars the earlier takes the farther yard.
     const costs = rest.map(car => {
-      const cost = new Map<number, number>();
-      for (const y of depots) for (const across of [false, true]) {
-        mv.viaCore = across;
-        const c = directReturn(car, y) ? 0 : home(car, y) ? 1 : trimEnd(car, y) ? 2 : undefined;
-        if (c !== undefined) { cost.set(y.id, (c + (across ? 3 : 0)) * 1e6 + distanceTo(y, car.station) * (1 + arr(car.trip) / 86400)); break; }
-      }
-      return cost;
+      const late = 1 + arr(car.trip) / 86400;
+      const atEntry = (y: Yard): Car => ({ ...car, station: entryStation(topo, y.depot, car.trip.dir) });
+      const whole = depots.map(y => directReturn(car, y) ? homeS(atEntry(y), y) * late : home(car, y) ? homeS(car, y) * late : undefined);
+      return whole.some(c => c !== undefined) ? whole : depots.map(y => trimEnd(car, y) ? homeS(car, y) * late : undefined);
     });
-    mv.dry = false; mv.viaCore = true;
+    mv.dry = false;
     const slots = depots.map(y => Math.max(0, due(y) - (idle.get(y.id) ?? 0)));
-    const pick = assignLeastCost(costs.map(c => depots.map(y => c.get(y.id))), slots);
+    const pick = assignLeastCost(costs, slots);
     pick.forEach((k, i) => { if (k >= 0) matched.set(rest[i], depots[k]); });
-    if (dutyDebugOn()) rest.forEach((car, i) => dutyDebug.push(`match ${fmt(arr(car.trip))} ${STATIONS[car.station].id} ${car.trip.dir} → ${pick[i] < 0 ? '-' : depots[pick[i]].name} costs ${depots.map(y => `${y.name}:${costs[i].get(y.id) ?? '-'}`).join(' ')} slots ${slots.join(',')}`));
+    if (dutyDebugOn()) rest.forEach((car, i) => dutyDebug.push(`match ${fmt(arr(car.trip))} ${STATIONS[car.station].id} ${car.trip.dir} → ${pick[i] < 0 ? '-' : depots[pick[i]].name} costs ${depots.map((y, k) => `${y.name}:${costs[i][k]?.toFixed(0) ?? '-'}`).join(' ')} slots ${slots.join(',')}`));
   };
-  if (input.matchHomes) rematch(homing);
+  rematch(homing);
   for (const [i, car] of homing.entries()) {
-    later.set(nearest(car.station), later.get(nearest(car.station))! - 1);
+    const own = nearest(car);
+    later.set(own.id, later.get(own.id)! - 1);
     if (car.trip.next !== undefined || endOf.has(car.trip.id)) continue;
     // Balanced quotas (OPERATIONS.depotReturns): a yard the later cars would
-    // leave short comes first, then any yard still owed, then the nearest.
+    // leave short comes first, then any yard still owed, then the quickest way home.
     const short = (y: Yard) => due(y) > later.get(y.id)!;
     const balanced = depots.slice().sort((a, b) => Number(short(b)) - Number(short(a)) || Number(due(b) > 0) - Number(due(a) > 0)
-      || distanceTo(a, car.station) - distanceTo(b, car.station));
+      || homeS(car, a) - homeS(car, b));
     const match = matched.get(car);
     if (dutyDebugOn()) setTrace(new Map());
     const yard = idleNearest(car) ?? retire(car, balanced, match);
