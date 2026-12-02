@@ -4,7 +4,7 @@
 import type { Sim } from './engine';
 import { STANDBY_CALL, type Task, type Train, type StopTask, type ReverseTask } from './model';
 import type { TrackPoint, RouteStep, WaitingStage } from './topology';
-import { berthFits, pointAhead, reversedBerthPoint, downstreamTerminal, safeWaitingPoint, turnbackLeadBerth, topologyResourceLinks, sharedTransferLink, turnbackBerthsForConsist, occupiedTurnbackBerth, stablingBerth } from './topology';
+import { berthFits, chainAhead, pointAhead, reversedBerthPoint, downstreamTerminal, safeWaitingPoint, turnbackLeadBerth, topologyResourceLinks, sharedTransferLink, turnbackBerthsForConsist, occupiedTurnbackBerth, stablingBerth } from './topology';
 import { approachLocked, committedTo, committedTrain } from './interlocking';
 import { canStopBeforeSignal } from './protection';
 import { SIGNAL_MARGIN } from './protection';
@@ -538,7 +538,10 @@ export function sourceReadyAt(sim: Sim, task: Task, tr?: Train): number {
     const departure = tr.tasks.find((next): next is StopTask => next.k === 'stop' && !!next.stabledOut);
     if (berth && departure && tr.body.some(part => part.link === berth.link)) return sourceReadyAt(sim, departure, tr);
   }
-  if (task.k !== 'stop' || !(task.standby || task.stabledOut || task.turnbackWaitBerth !== undefined)) return -Infinity;
+  if (task.k !== 'stop') return -Infinity;
+  const pass = passOriginWait(sim, task, tr);
+  if (pass) return pass.dep - (pass.runIn ? ORIGIN_RUN_IN_S : 0);
+  if (!(task.standby || task.stabledOut || task.turnbackWaitBerth !== undefined)) return -Infinity;
   if (task.turnbackWaitBerth !== undefined && !task.standby && !task.stabledOut) {
     // The marker describes a physical wait, not an ongoing speed rule. A
     // manual departure, rescue or changed body must never pin a train on a
@@ -561,10 +564,27 @@ export function sourceReadyAt(sim: Sim, task: Task, tr?: Train): number {
 /** Run in from a turnback tail to the departure platform, for calling a waiter (s) 【假设】. */
 const ORIGIN_RUN_IN_S = 100;
 
+/** A trip that runs through its origin without stopping has no stop task carrying the
+ * origin's time: while the train still stands at that station (its platform, or a turnback
+ * track there) it waits for the diagram time of passing it, like any departure (D254).
+ * Off the platform it still has the run in when the platform lies ahead; a track beyond
+ * the platform joins the line past the timing point, so it waits for the time itself. */
+function passOriginWait(sim: Sim, task: StopTask, tr?: Train): { dep: number; runIn: boolean } | undefined {
+  if (!tr || task.standby || task.stabledOut || tr.v >= .05) return;
+  const trip = sim.plan.trips[task.trip], origin = trip && !trip.cancelled && !trip.completed ? effectiveStops(trip)[0] : undefined;
+  if (!origin || origin.stop || !Number.isFinite(origin.dep) || tr.lastStation !== origin.st) return;
+  const berth = sim.topo.berths.find(b => b.station === origin.st && b.depot < 0
+    && (b.kind === 'platform' || b.kind === 'tail' || b.kind === 'siding') && tr.body.some(part => part.link === b.link));
+  if (!berth) return;
+  const runIn = berth.kind !== 'platform' && (chainAhead(trip.dir, sim.trainChain(tr), sim.topo.stations[origin.st].chain) ?? 0) > 0;
+  return { dep: origin.dep, runIn };
+}
+
 /** Shared reason for the existing source-readiness gate. */
 export function sourceWaitReason(task: Task): string {
   return task.k === 'stop' && task.standby ? '热备待命'
-    : task.k === 'stop' && !task.stabledOut && task.turnbackWaitBerth !== undefined ? '折返线图定候班' : '存车待发';
+    : task.k === 'stop' && !task.stabledOut && task.turnbackWaitBerth !== undefined ? '折返线图定候班'
+    : task.k === 'stop' && !task.stabledOut ? '等图定通过起点时刻' : '存车待发';
 }
 
 /** Scheduling at an origin applies only to a motion entering its physical
@@ -1200,7 +1220,9 @@ export function arbitrateResources(sim: Sim, requests?: ResourceRequest[]): Reso
         detail: `按图先发列车先进入始发站台：${resourceApplicantLabel(sim, first.id)}`, code: 'REGULATION' };
       const exit = blocker ? undefined : earlierExit(sim, requests, request, option);
       if (exit) blocker = { train: exit.id, detail: `按图先发列车先出折返线：${resourceApplicantLabel(sim, exit.id)}`, code: 'REGULATION' };
-      if (!blocker && (option.readyAt ?? request.readyAt) > sim.t && !request.committed) blocker = { train: -1, detail: '在安全等候点等待始发窗口', code: 'REGULATION' };
+      // (a diagram window is automatic regulation: a manually driven train is not held to it,
+      // as movement does not hold it to its source readiness; physical blockers above still apply, D254)
+      if (!blocker && (option.readyAt ?? request.readyAt) > sim.t && !request.committed && !train?.manual) blocker = { train: -1, detail: '在安全等候点等待始发窗口', code: 'REGULATION' };
       const alternative: WaitAlternative = { entrySignal: option.entry,
         choices: option.choices.map(c => ({ ...c })),
         blockers: blocker ? [{ ...blocker, train: Math.max(-1, blocker.train) }] : [] };

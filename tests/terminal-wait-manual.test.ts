@@ -91,10 +91,11 @@ describe('terminal waiting with a real manual departure', () => {
     expect(rid).toBeGreaterThanOrEqual(0);
     const route = sim.command({c:'setRoute',route:rid});
     expect(route.ok,route.msg).toBe(true);
-    expect(sim.drive(tr.id,1)).toBe(true);
-    let notch = 1;
+    // the driver takes power once the signal shows a proceed aspect (the route's switches
+    // are still moving when it is set: powering against MA 0 is an overrun, and ATP brakes)
+    let notch = 0;
     for (let i=0;i<3000 && tr.link===tailLink;i++) {
-      const nextNotch = tr.v > 1.4 ? 0 : tr.v < 0.8 ? 1 : notch;
+      const nextNotch = tr.maDist < 5 ? 0 : tr.v > 1.4 ? 0 : tr.v < 0.8 ? 1 : notch;
       if (nextNotch !== notch) { expect(sim.drive(tr.id,nextNotch)).toBe(true); notch = nextNotch; }
       sim.step();
       expect(tr.eb,tr.ebReason).toBe(false);

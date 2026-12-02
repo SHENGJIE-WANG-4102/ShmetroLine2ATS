@@ -188,7 +188,8 @@ describe('recorded platform scheduling', () => {
   it('uses braking distance and speed, rejects nonexistent or infeasible stops', () => {
     expect(predictStationStop(tr())).toBe(14);
     expect(predictStationStop(tr({ a: -.75, v: 15, distance: 150 }))).toBe(20);
-    expect(predictStationStop(tr({ distance: 140, a: 0, v: 10 }))).toBeCloseTo(21.1666667);
+    // 14 + v/(2b) + b/(2·jerk) with b .75 and the measured jerk .6 (D249)
+    expect(predictStationStop(tr({ distance: 140, a: 0, v: 10 }))).toBeCloseTo(21.2916667);
     for (const distance of [-1, NaN, Infinity, 1]) expect(predictStationStop(tr({ distance }))).toBeNull();
     expect(stationSoundEnabled(frame(100, [], { rate: 5 }))).toBe(true);
   });
