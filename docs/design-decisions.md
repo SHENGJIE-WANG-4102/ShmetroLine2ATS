@@ -290,3 +290,4 @@
 | D250 | [要在站台换端的回段车一次只放一列，排图按实际占用算（2026-12-01）](decisions/rolling-stock.md) | 车底 |  |
 | D251 | [惰行下限改为比区间运行速度低 10 km/h（2026-12-02，用户决定）](decisions/onboard.md) | 车载 | 2 号线；11、14 号线仍用绝对下限 60 |
 | D252 | [夜间回段：每列车一起配段，按秒计价，末班不截（2026-12-02）](decisions/rolling-stock.md) | 车底 | 部分取代 D225 的三档代价和 `matchHomes` 第二遍 |
+| D253 | [DMI：AM 等按 ATO 时也给起步箭头；表盘下方固定 DTO-CBTC；ATO、CM 门控 AM（2026-12-03，用户决定）](decisions/ui-audio.md) | 界面 |  |
