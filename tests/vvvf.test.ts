@@ -62,7 +62,7 @@ describe('local inverter take selection and motor phases', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     sound.set('power', 10, 1, identity);
     expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 1, .25);
-    expect(ctx.createBiquadFilter).toHaveBeenCalledTimes(3);expect(ctx.createConvolver).toHaveBeenCalledTimes(1);
+    expect(ctx.createBiquadFilter).toHaveBeenCalledTimes(4);expect(ctx.createConvolver).toHaveBeenCalledTimes(1);
     expect(ctx.decodeAudioData).not.toHaveBeenCalled();
     expect(ctx.createBufferSource).not.toHaveBeenCalled();
   });

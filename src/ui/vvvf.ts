@@ -10,9 +10,11 @@ const GRAIN = .12, HOP = GRAIN / 2, LOOKAHEAD = .12, JITTER = .025, IDLE = .8;
 // D261: the recordings are electromagnetic pick-ups; in the 02A05 cabin (12-01 ride, 38–56 km/h)
 // the motor adds 1.5–4.5 dB over coasting only in 630 Hz–3.2 kHz, nothing above 4 kHz, and is
 // masked below 500 Hz: about 11 dB (power) / 9 dB (electric brake) under the rolling sound.
-// Full level is set for that against the cabin rolling clip, through the car body's band.
+// Full level is set for that against the cabin rolling clip, through the car body's band. The
+// rolling clip carries almost nothing above 2 kHz, so the body band stops at 1.1 kHz: accelerating
+// from 3–30 km/h then rises over coasting by the recorded amount in every 1/3-octave band.
 const VOLUME = .08, CRUISE_HIGH = 64, CRUISE_LOW = 54, BRAKE_TAIL = 8;
-const BODY_HIGHPASS_HZ = 400, BODY_LOWPASS_HZ = 3500, ROOM_S = .25, ROOM_WET = .3, RAMP_S = .25;
+const BODY_HIGHPASS_HZ = 400, BODY_LOWPASS_HZ = 1100, ROOM_S = .25, ROOM_WET = .3, RAMP_S = .25;
 
 /** A short decaying-noise impulse: the cabin the rolling recording was made in. Seeded, so
  * every session hears the same room. */
@@ -87,13 +89,13 @@ export class VvvfSound {
 
   constructor(private ctx: AudioContext, dest: AudioNode) {
     this.out = ctx.createGain(); this.out.gain.value = 0;
-    // the car body: a 2nd-order high-pass and a 4th-order Butterworth low-pass, then a little room
+    // the car body: a 2nd-order high-pass and a 6th-order Butterworth low-pass, then a little room
     const high = ctx.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = BODY_HIGHPASS_HZ; high.Q.value = Math.SQRT1_2;
-    const lows = [.5412, 1.3066].map(q => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = BODY_LOWPASS_HZ; f.Q.value = q; return f; });
+    const lows = [.5176, Math.SQRT1_2, 1.9319].map(q => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = BODY_LOWPASS_HZ; f.Q.value = q; return f; });
     const room = ctx.createConvolver(); room.buffer = cabinImpulse(ctx);
     const wet = ctx.createGain(); wet.gain.value = ROOM_WET;
-    this.out.connect(high).connect(lows[0]).connect(lows[1]);
-    lows[1].connect(dest); lows[1].connect(room).connect(wet).connect(dest);
+    const body = lows.reduce<AudioNode>((from, f) => from.connect(f), this.out.connect(high));
+    body.connect(dest); body.connect(room).connect(wet).connect(dest);
     const base = import.meta.env.BASE_URL;
     const files = [...new Set(VVVF_TAKES.flatMap(t => [t.power.file, t.brake.file]))];
     void Promise.all(files.map(file => fetch(`${base}sounds/vvvf/${file}.mp3`)
