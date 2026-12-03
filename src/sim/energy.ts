@@ -16,7 +16,7 @@
  */
 import type { Sim } from './engine';
 import type { Train } from './model';
-import { PERF } from './dynamics';
+import { coastResist } from './dynamics';
 import { SIMULATION } from '../data/current';
 export { levelBand, levelAccel } from './dynamics';
 import { linkChain } from './topology';
@@ -79,7 +79,7 @@ export function energyTick(sim: Sim, dt: number) {
     if (tr.phase !== 'run' || tr.v <= 0) continue;
     e.km += tr.v * dt / 1000;
     // coasting is the running resistance; the motors give the rest
-    const motor = tr.eb ? 0 : tr.a + PERF.resist;
+    const motor = tr.eb ? 0 : tr.a + coastResist(tr.v);
     if (Math.abs(motor) < 0.02) continue;
     const p = (MASS0 + tr.load * PAX) * motor * tr.v;
     const sec = Math.floor(linkChain(sim.topo, tr.link, tr.off) / SECTION);

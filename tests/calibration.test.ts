@@ -10,7 +10,7 @@ import {computeBody,indexBodies} from '../src/sim/movement';
 import {classify} from '../src/sim/halt';
 import {computeDmi} from '../src/sim/dmi';
 import {trainLevel,LEVEL_LATE,levelAccel,levelBand} from '../src/sim/energy';
-import {PERF,type AtoState} from '../src/sim/dynamics';
+import {PERF,coastResist,type AtoState} from '../src/sim/dynamics';
 import {capture,restore} from '../src/sim/state';
 import {buildTopology} from '../src/sim/topology';
 import { fixtureTrain } from './helpers/fixture-train';
@@ -157,10 +157,10 @@ describe('D74 diagram ATO levels',()=>{
   expect(s.rt.byLevel![4].passDn[29]).toBeGreaterThan(100);
   const state={v:15,a:0,coast:true};
   const phase:AtoState={phase:'traction',recovered:false,neutral:0};
-  expect(levelAccel(state,4,5,20,100,phase)).toBe(-PERF.resist);
+  expect(levelAccel(state,4,5,20,100,phase)).toBe(-coastResist(state.v));
   expect(phase.phase).toBe('coast'); // normal braking first releases traction
   phase.neutral=PERF.atoNeutralS;
-  expect(levelAccel(state,4,5,20,100,phase)).toBeLessThan(-PERF.resist);
+  expect(levelAccel(state,4,5,20,100,phase)).toBeLessThan(-coastResist(state.v));
  });
  it('runs the first two night intervals on the slow grade without inventing lateness',()=>{
   const s=make();advance(s,.2);

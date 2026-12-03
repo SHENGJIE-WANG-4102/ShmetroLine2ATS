@@ -293,3 +293,4 @@
 | D253 | [DMI：AM 等按 ATO 时也给起步箭头；表盘下方固定 DTO-CBTC；门控 DTO AA、ATO AM、CM/RM MM（2026-12-03，用户决定）](decisions/ui-audio.md) | 界面 |  |
 | D254 | [起点不停车的车次按图定通过起点时刻放车（2026-12-03）](decisions/operations.md) | 运营 |  |
 | D255 | [车厢「因故稍作停留」广播只在站间停车时播（2026-12-03）](decisions/ui-audio.md) | 界面 | 用户反馈 |
+| D256 | [惰行阻力随速度变化（2026-12-03）](decisions/onboard.md) | 车载 | 2 号线；11、14 号线仍为常数 |

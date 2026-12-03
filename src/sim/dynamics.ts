@@ -11,6 +11,11 @@ import { profileOf, heightAt, gradeAccelAt, brakingSpeedH, type Profile } from '
 export const PERF = SIMULATION.physics.performance;
 const TRACTION = SIMULATION.physics.traction;
 
+/** Running resistance with the motors off (m/s², positive). */
+export function coastResist(v: number): number {
+  return PERF.resist + (PERF.resistV2 ?? 0) * v * v;
+}
+
 /** Numerical standstill only; callers retain their own MA/task/mode guards.
  * Lines without calibration keep each integration path's original tolerances. */
 export function atoStopReady(v: number, remaining: number, legacySpeed = .35, legacyDistance = .4): boolean {
@@ -217,8 +222,8 @@ export function atoControl(state: AtoState, input: AtoInput): number {
     if (state.phase === 'traction' || state.phase === 'hold') {
       state.phase = 'coast'; state.neutral = 0; state.plannedCoast=false;
     }
-    if (input.protecting || stopDist < 60 || state.neutral >= PERF.atoNeutralS || a <= -PERF.resist) state.phase = 'brake';
-    if (state.phase !== 'brake') { state.neutral += dt; return -PERF.resist; }
+    if (input.protecting || stopDist < 60 || state.neutral >= PERF.atoNeutralS || a <= -coastResist(v)) state.phase = 'brake';
+    if (state.phase !== 'brake') { state.neutral += dt; return -coastResist(v); }
     if (terminal) {
       if(state.brakeEntrySpeed===undefined){state.brakeEntrySpeed=v;state.brakeEntryGrade=input.grade??0;state.brakeEntryDistance=atoBrakeDistance(v,state.brakeEntryGrade);}
       return terminalBrakeRequest(state,v,stopDist,brakeRate);
@@ -230,7 +235,7 @@ export function atoControl(state: AtoState, input: AtoInput): number {
   }
   if (state.phase === 'brake') {
     if (v < .05 || target >= v - .1 && !terminal) { state.phase = 'coast'; state.neutral = 0; state.plannedCoast=false;state.brakeEntrySpeed=undefined;state.brakeEntryDistance=undefined;state.brakeEntryGrade=undefined; }
-    else return -PERF.resist;
+    else return -coastResist(v);
   }
   const floor = Math.min(cutoff, plan?.coastFloor ?? cutoff);
   if (plan && plan.coastAt >= 0 && remaining <= plan.coastAt && v >= cutoff - .1 && state.phase !== 'coast') {
@@ -245,14 +250,14 @@ export function atoControl(state: AtoState, input: AtoInput): number {
       const recover = plan ? (input.grade ?? 0) < 0 && v < floor - PERF.atoSpeedHysteresis && !state.recovered : target > v + PERF.atoSpeedHysteresis;
       if (recover && state.neutral >= PERF.atoNeutralS && remaining > v * v / (2 * PERF.bPlan) + 60) {
         state.phase = 'traction'; state.recovered = true;
-      } else return v > .1 ? -PERF.resist : 0;
+      } else return v > .1 ? -coastResist(v) : 0;
     }
   }
   const aim = Math.max(0, Math.min(target, cutoff));
   if (state.phase === 'traction' && speedAfterEasing(v, a) >= aim - .1) state.phase = 'hold';
   if (state.phase === 'hold') {
     if (v < aim - PERF.atoSpeedHysteresis) state.phase = 'traction';
-    else return Math.max(-PERF.resist, Math.min(atoTractionAccel(v), (aim - v) * .6));
+    else return Math.max(-coastResist(v), Math.min(atoTractionAccel(v), (aim - v) * .6));
   }
   return Math.min(atoTractionAccel(v), Math.max(0, (aim - speedAfterEasing(v, a)) * 1.2 + .15));
 }
@@ -341,7 +346,7 @@ export function controlAccel(v: number, vTarget: number, stopDist: number): numb
   }
   const err = vTarget - v;
   if (err < -0.2) return -Math.min(PERF.bService, Math.max(0.15, -err * 1.6));
-  return Math.max(-PERF.resist, Math.min(atoTractionAccel(v), err * .6));
+  return Math.max(-coastResist(v), Math.min(atoTractionAccel(v), err * .6));
 }
 
 /** Coasting band and cruise reduction (m/s); levels 1/2 retain D67 values.
@@ -369,7 +374,7 @@ export function levelAccel(state: { v: number; a: number; coast: boolean }, leve
 export function levelCruise(level: number, ceiling: number): number {
   const {lower,band}=levelBand(level);
   // 【假设】Continuous holding takes the midpoint of the existing coast band:
-  // under constant resistance its speed falls linearly with time. Preserve
+  // its speed falls with time under running resistance. Preserve
   // the grade's existing average-speed meaning without retuning its data.
   return Math.max(.1,ceiling-lower-band/2);
 }
@@ -496,7 +501,7 @@ function simulateRun(prof: LimitSeg[], hp: Profile, sgn: 1 | -1, start: number, 
     const aG = gradeAccelAt(hp, x, sgn, trainLen);
     controller.v = v; controller.a = a;
     const c = levelAccel(controller, runLevel, Math.max(0, vT), vLim - PERF.atoFastMargin, stopDist, controller.ato,{grade:aG});
-    const want = controller.coast && c === -PERF.resist ? c : c > 0 ? Math.max(c - aG, c) : c - aG;
+    const want = controller.coast && c === -coastResist(v) ? c : c > 0 ? Math.max(c - aG, c) : c - aG;
     a = jerkLimited(a, Math.max(-PERF.bService, Math.min(atoTractionAccel(v), want)), dt);
     const net = v === 0 && a <= Math.max(0, -aG) ? 0 : a + aG;
     v = Math.max(0, v + net * dt);
@@ -651,7 +656,7 @@ function integrateSection(dist: number, initialV: number, initialA: number, cuto
     // normal neutral transition at a lower static limit can be slower.
     if (state.phase === 'coast' && state.plannedCoast && remaining > v*v/(2*PERF.bPlan)+Math.max(3,v*.8) && v < plan.coastFloor-.1) plan.coastValid=false;
     // effort against the grade, as in movement.ts
-    const want = state.phase === 'coast' && command === -PERF.resist ? command : command > 0 ? Math.max(command - aG, command) : command - aG;
+    const want = state.phase === 'coast' && command === -coastResist(v) ? command : command > 0 ? Math.max(command - aG, command) : command - aG;
     a = jerkLimited(a, Math.max(-PERF.bService, Math.min(atoTractionAccel(v), want)), dt);
     const net = v === 0 && a <= Math.max(0, -aG) ? 0 : a + aG;
     const nextV = Math.max(0,v+net*dt);

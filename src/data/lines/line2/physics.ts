@@ -46,8 +46,11 @@ const PERF: SimulationExtras['physics']['performance'] = {
   atoFastMargin: .25,
   /** ATP overspeed tolerance before EB (m/s) */
   atpTolerance: 5 / 3.6,
-  /** running resistance when coasting */
+  /** running resistance when coasting: resist + resistV2·v² (m/s², v in m/s).
+   * 【假设】fitted to the 02A05 coasting windows of 2026-12-01 (D256): about
+   * 0.045 at 40 km/h, 0.06 at 52 km/h, 0.08 at 73 km/h; ±0.02. */
   resist: 0.03,
+  resistV2: 0.00012,
 };
 
 /**

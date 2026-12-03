@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERF, atoBrakeDistance, atoBrakeProfile, atoControl, atoLimitSpeed, atoStopApproachDistance, atoTractionAccel, jerkLimited, levelAccel, levelCruise, sectionEta, sectionPlan, sectionRecommended, tractionAccel, type AtoState } from '../src/sim/dynamics';
+import { PERF, coastResist, atoBrakeDistance, atoBrakeProfile, atoControl, atoLimitSpeed, atoStopApproachDistance, atoTractionAccel, jerkLimited, levelAccel, levelCruise, sectionEta, sectionPlan, sectionRecommended, tractionAccel, type AtoState } from '../src/sim/dynamics';
 import {createProbeWorld,probeSection}from'../scripts/audio/field-model';
 import {OPERATIONS,STATIONS}from'../src/data/current';
 import {capture,restore}from'../src/sim/state';
@@ -53,7 +53,7 @@ describe('section ATO trajectory', () => {
         const permit=Math.sqrt(Math.max(0,2*PERF.bPermit*(goal+2-x)));
         const target=Math.min(22/3.6,permit);
         const c=atoControl(state,{v,a,target,cruise:22/3.6,stopDist:remaining,remaining,grade,protecting:v>=permit-.1});
-        const requested=state.phase==='coast'&&c===-PERF.resist?c:c>0?Math.max(c-grade,c):c-grade;
+        const requested=state.phase==='coast'&&c===-coastResist(v)?c:c>0?Math.max(c-grade,c):c-grade;
         const effort=Math.max(-PERF.bService,Math.min(atoTractionAccel(v),requested));
         a=jerkLimited(a,effort,.1);const nv=Math.max(0,v+(a+grade)*.1);x+=(v+nv)*.05;v=nv;
       }
@@ -90,7 +90,7 @@ describe('section ATO trajectory', () => {
     expect(dry).toBe(-PERF.bPlan);
   });
   it('uses the normal brake shape in planning and reserves protection for an explicit override', () => {
-    const motion={v:17,a:-PERF.resist,coast:true};
+    const motion={v:17,a:-coastResist(17),coast:true};
     const state:AtoState={phase:'coast',recovered:false,neutral:1};
     const distance=atoBrakeDistance(motion.v);
     levelAccel(motion,1,16.5,22,distance,state);
@@ -139,12 +139,13 @@ describe('section ATO trajectory', () => {
     expect(state.phase).toBe('traction');expect(state.terminalApproachDistance).toBeUndefined();
   });
   it('spends moderate slack on coasting before lowering the traction cutoff', () => {
-    // D251: coasting may fall only 10 km/h below the cutoff, so a coast alone
-    // spends about 6 s here (was fast+15 under the absolute 60 km/h floor)
+    // D251: coasting may fall only 10 km/h below the cutoff; with D256's
+    // speed-dependent resistance it reaches that floor sooner, so a coast
+    // alone spends about 2.4 s here (fast+5 under constant resistance)
     const fast=sectionEta(4000,0,22);
-    const plan=sectionPlan(4000,0,fast+5,22);
+    const plan=sectionPlan(4000,0,fast+2,22);
     expect(plan.cutoff).toBe(22);expect(plan.coastAt).toBeGreaterThan(0);
-    expect(Math.abs(plan.eta-fast-5)).toBeLessThan(1.5);
+    expect(Math.abs(plan.eta-fast-2)).toBeLessThan(.5);
     const coast=plan.samples.filter(s=>s.remaining<plan.coastAt&&s.speed>16);
     expect(coast.length).toBeGreaterThan(5);
     expect(coast.at(-1)!.speed).toBeLessThan(coast[0].speed);
@@ -192,13 +193,13 @@ describe('section ATO trajectory', () => {
   it('keeps an ordinary neutral transition below a terminal static limit out of the planned-coast floor check',()=>{
     // Actual YDD→HTS profile: the last 198 m are 60 km/h. Its normal ATO
     // target is 57, below the scheduled-coast floor (D251: cutoff 75 − 10 = 65;
-    // budget 323 → 318, the most a 75 km/h step with that coast can spend).
+    // budget 323 → 318 → 314 (D256), the most a 75 km/h step with that coast can spend).
     const limits=[{length:5720,limit:80/3.6},{length:198,limit:60/3.6}];
-    const plan=sectionPlan(5918,0,318,77/3.6,limits,3/3.6);
+    const plan=sectionPlan(5918,0,314,77/3.6,limits,3/3.6);
     expect(plan.completed).toBe(true);expect(plan.coastValid).toBe(true);
     expect(plan.cutoff*3.6).toBeGreaterThanOrEqual(75);
     expect(plan.coastAt).toBeGreaterThan(0);
-    expect(Math.abs(plan.eta-318)).toBeLessThan(.5);
+    expect(Math.abs(plan.eta-314)).toBeLessThan(.5);
     expect(plan.samples.filter(p=>p.remaining<=198).every(p=>p.speed<=57/3.6+.1)).toBe(true);
     const state:AtoState={phase:'brake',recovered:false,neutral:0};
     const v=57.350808203125/3.6,remaining=206.5667957861;
@@ -246,8 +247,8 @@ describe('section ATO trajectory', () => {
     for(const peak of peaks)expect(peak).toBeLessThanOrEqual(60.5);
   });
   it('keeps the restriction envelope continuous as coasting effort becomes braking effort',()=>{
-    const before=atoLimitSpeed(30,14.4,15,-PERF.resist+.001);
-    const after=atoLimitSpeed(30,14.4,15,-PERF.resist-.001);
+    const before=atoLimitSpeed(30,14.4,15,-coastResist(15)+.001);
+    const after=atoLimitSpeed(30,14.4,15,-coastResist(15)-.001);
     expect(Math.abs(after-before)).toBeLessThan(.01);
   });
   it.each([['GJH','PXL','UP',72278,false],['LYL','ZJG','DN',43200,true]]as const)(

@@ -12,7 +12,7 @@ import { adhesionLimit, LOW_ADH_BPLAN, LOW_ADH_TRACTION } from './adhesion';
 import { levelAccel, trainLevel, LEVEL_LATE } from './energy';
 import { swPos } from './interlocking';
 import { TRACTION_UNITS } from './vehicle';
-import { PERF, brakingSpeed, jerkLimited, tractionAccel, atoTractionAccel, atoControl, withinStopApproach, atoBrakeProfile, atoLimitSpeed, atoStopReady, atoStopMargin, sectionPlan, sectionRecommended, sectionEta, staticLinkLimit, taskPlatformLimit, levelTarget, type SectionLimit } from './dynamics';
+import { PERF, coastResist, brakingSpeed, jerkLimited, tractionAccel, atoTractionAccel, atoControl, withinStopApproach, atoBrakeProfile, atoLimitSpeed, atoStopReady, atoStopMargin, sectionPlan, sectionRecommended, sectionEta, staticLinkLimit, taskPlatformLimit, levelTarget, type SectionLimit } from './dynamics';
 import { routeLeadsTo, distanceToBerthFrom, rearTurnbackLeg, preciseAtoStationStop, type TaskPathVisitor } from './ats';
 import type { HaltCode } from './halt';
 import { applyEB } from './onboard';
@@ -496,7 +496,7 @@ export function notchAccel(v: number, notch: number): number {
   if (notch <= -8) return -PERF.bEb;
   if (notch < 0) return -PERF.bService * (-notch / 7);
   if (notch > 0) return tractionAccel(v) * Math.min(4, notch) / 4;
-  return v > 0.1 ? -PERF.resist : 0;
+  return v > 0.1 ? -coastResist(v) : 0;
 }
 
 function checkTrainsOnLink(
@@ -1126,7 +1126,7 @@ export function updateTrainMotion(sim: Sim, tr: Train, dt: number) {
     if (adh.brake < Infinity && tr.v > 0 && tr.tasks[0]?.k === 'stop' && stopError(sim, tr) < -0.3) c = -PERF.bService;
     // in traction a falling grade is a bonus, not something to brake off
     // (coasting is motors off: gravity is left to act)
-    a = tr.coast && c === -PERF.resist ? c : c > 0 ? Math.max(c - aG, c) : c - aG;
+    a = tr.coast && c === -coastResist(tr.v) ? c : c > 0 ? Math.max(c - aG, c) : c - aG;
     // standing with nothing asked for: the brakes hold it against the grade
     if (tr.v === 0 && vT <= 0.01) a = 0;
     a = Math.max(-PERF.bService, Math.min(atoTractionAccel(tr.v) * (lowAdh ? LOW_ADH_TRACTION : 1), a));
