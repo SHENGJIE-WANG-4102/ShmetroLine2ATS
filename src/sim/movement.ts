@@ -12,7 +12,7 @@ import { adhesionLimit, LOW_ADH_BPLAN, LOW_ADH_TRACTION } from './adhesion';
 import { levelAccel, trainLevel, LEVEL_LATE } from './energy';
 import { swPos } from './interlocking';
 import { TRACTION_UNITS } from './vehicle';
-import { PERF, coastResist, brakingSpeed, jerkLimited, tractionAccel, atoTractionAccel, atoControl, withinStopApproach, atoBrakeProfile, atoLimitSpeed, atoStopReady, atoStopMargin, sectionPlan, sectionRecommended, sectionEta, staticLinkLimit, taskPlatformLimit, levelTarget, type SectionLimit } from './dynamics';
+import { PERF, coastResist, motorsOff, brakingSpeed, jerkLimited, tractionAccel, atoTractionAccel, atoControl, withinStopApproach, atoBrakeProfile, atoLimitSpeed, atoStopReady, atoStopMargin, sectionPlan, sectionRecommended, sectionEta, staticLinkLimit, taskPlatformLimit, levelTarget, type SectionLimit } from './dynamics';
 import { routeLeadsTo, distanceToBerthFrom, rearTurnbackLeg, preciseAtoStationStop, type TaskPathVisitor } from './ats';
 import type { HaltCode } from './halt';
 import { applyEB } from './onboard';
@@ -1118,7 +1118,7 @@ export function updateTrainMotion(sim: Sim, tr: Train, dt: number) {
       c = atoControl(tr.ato.state, { v: tr.v, a: tr.a, target: vT, cruise: tr.ato.plan.cutoff,
         stopDist: stopAt, remaining: budgetDistance, plan: tr.ato.plan, dt, grade: aG, brakeRate: bPlan,
         protecting: tr.ato.obstructed || tr.v >= vPerm - .1 });
-      tr.coast = tr.ato.state.phase === 'coast';
+      tr.coast = motorsOff(tr.ato.state);
     } else c = runLevelAccel(sim, tr, vT, scan.vBody - atoMargin, stopAt, regulated,
       { brakeRate: bPlan, grade: aG, protecting: tr.v >= vPerm - .1
         || scan.maDist < scan.stopDist - 1 && scan.maDist < tr.v * tr.v / (2 * bPlan) + 60 });

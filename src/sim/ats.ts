@@ -2671,9 +2671,11 @@ export function cmdRecoverService(sim: Sim, tr: Train) {
  * R4 may be: it runs that trip at most this late, and is not held for it (s). */
 export const EXCHANGE_DELAY = 120;
 
-const exchangeable = (sim: Sim, tr: Train) => !tr.failed && !tr.manual && tr.coupledLen === 0 && !tr.withdrawn
-  && !tr.relievedBy && tr.inService && tr.block >= 0 && tr.rescuing < 0 && tr.rescueBy < 0
+/** Runs its own block's trip under ATS: not failed, manual, coupled, withdrawn or in a rescue. */
+const ownDuty = (sim: Sim, tr: Train) => !tr.failed && !tr.manual && tr.coupledLen === 0 && !tr.withdrawn
+  && !tr.relievedBy && tr.block >= 0 && tr.rescuing < 0 && tr.rescueBy < 0
   && !sim.plan.blocks[tr.block].relieved && tr.tasks[0]?.k === 'stop' && tr.tasks[0].trip === tr.tripId;
+const exchangeable = (sim: Sim, tr: Train) => tr.inService && ownDuty(sim, tr);
 
 /** the two trips call at the same stations, the same way, from `from` to the end */
 function sameRoute(a: Trip, b: Trip, from: number): boolean {
@@ -2810,7 +2812,8 @@ function takeEarlierDeparture(sim: Sim, tr: Train, task: ReverseTask, d: Trip): 
   const freeAt = Math.min(...tracks.filter(b => b !== task.chosen).map(b => heldTill(sim, b, tr.id)));
   let best: { w: Train; trip: Trip; dep: number } | undefined;
   for (const w of sim.trainList) {
-    if (w === tr || w.block < 0 || w.block === tr.block || !exchangeable(sim, w) || plan.blocks[w.block].relieved) continue;
+    // a train already out on the line positioning empty to its first departure here takes part like one in service
+    if (w === tr || w.block < 0 || w.block === tr.block || !ownDuty(sim, w) || w.phase === 'stabled' || w.phase === 'depotExit' || plan.blocks[w.block].relieved) continue;
     const at = w.tasks.findIndex(x => x.k === 'reverse' && x.station === station);
     if (at < 1) continue;
     const stop = w.tasks.slice(at + 1).find((x): x is StopTask => x.k === 'stop' && x.station === station && x.revenue && x.doors && x.dep !== null);

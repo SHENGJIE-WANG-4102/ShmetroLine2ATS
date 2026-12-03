@@ -7,8 +7,24 @@ export type VvvfMode = 'power' | 'brake' | 'cruise' | 'off';
 type Clip = 'power' | 'brake';
 export interface VvvfIdentity { vehicle: string; runStartedAt: number; t: number }
 const GRAIN = .12, HOP = GRAIN / 2, LOOKAHEAD = .12, JITTER = .025, IDLE = .8;
-// D71: full-power grains retain about 9 dB below the cabin PA.
-const VOLUME = .45, CRUISE_HIGH = 64, CRUISE_LOW = 54, BRAKE_TAIL = 8;
+// D261: the recordings are electromagnetic pick-ups; in the 02A05 cabin (12-01 ride, 38–56 km/h)
+// the motor adds 1.5–4.5 dB over coasting only in 630 Hz–3.2 kHz, nothing above 4 kHz, and is
+// masked below 500 Hz: about 11 dB (power) / 9 dB (electric brake) under the rolling sound.
+// Full level is set for that against the cabin rolling clip, through the car body's band.
+const VOLUME = .08, CRUISE_HIGH = 64, CRUISE_LOW = 54, BRAKE_TAIL = 8;
+const BODY_HIGHPASS_HZ = 400, BODY_LOWPASS_HZ = 3500, ROOM_S = .25, ROOM_WET = .3, RAMP_S = .25;
+
+/** A short decaying-noise impulse: the cabin the rolling recording was made in. Seeded, so
+ * every session hears the same room. */
+function cabinImpulse(ctx: BaseAudioContext): AudioBuffer {
+  const n = Math.round(ctx.sampleRate * ROOM_S), buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = buf.getChannelData(c);
+    let h = 2166136261 + c;
+    for (let i = 0; i < n; i++) { h = Math.imul(h ^ i, 16777619) >>> 0; data[i] = (h / 2147483648 - 1) * Math.exp(-6.9 * i / n); }
+  }
+  return buf;
+}
 
 function hash(key: string): number {
   let h = 2166136261;
@@ -70,7 +86,14 @@ export class VvvfSound {
   private seed = '';
 
   constructor(private ctx: AudioContext, dest: AudioNode) {
-    this.out = ctx.createGain(); this.out.gain.value = 0; this.out.connect(dest);
+    this.out = ctx.createGain(); this.out.gain.value = 0;
+    // the car body: a 2nd-order high-pass and a 4th-order Butterworth low-pass, then a little room
+    const high = ctx.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = BODY_HIGHPASS_HZ; high.Q.value = Math.SQRT1_2;
+    const lows = [.5412, 1.3066].map(q => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = BODY_LOWPASS_HZ; f.Q.value = q; return f; });
+    const room = ctx.createConvolver(); room.buffer = cabinImpulse(ctx);
+    const wet = ctx.createGain(); wet.gain.value = ROOM_WET;
+    this.out.connect(high).connect(lows[0]).connect(lows[1]);
+    lows[1].connect(dest); lows[1].connect(room).connect(wet).connect(dest);
     const base = import.meta.env.BASE_URL;
     const files = [...new Set(VVVF_TAKES.flatMap(t => [t.power.file, t.brake.file]))];
     void Promise.all(files.map(file => fetch(`${base}sounds/vvvf/${file}.mp3`)
@@ -91,7 +114,7 @@ export class VvvfSound {
     let target = mode === 'off' || !enabled ? 0 : VOLUME * this.volumeScale * (.35 + .65 * Math.min(1, Math.max(0, level)));
     const f = v * VVVF_HZ_PER_MS;
     if (mode === 'brake' && f < BRAKE_TAIL) target *= 2 - f / BRAKE_TAIL;
-    this.out.gain.setTargetAtTime(target, now, .12);
+    this.out.gain.setTargetAtTime(target, now, RAMP_S);
     if (mode === 'off' || !enabled) return;
     const seed = `${identityKey(identity)}|${mode}`;
     if (seed !== this.seed) { this.seed = seed; this.grainNo = 0; }

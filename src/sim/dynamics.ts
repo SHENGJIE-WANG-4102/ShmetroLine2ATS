@@ -11,6 +11,11 @@ import { profileOf, heightAt, gradeAccelAt, brakingSpeedH, type Profile } from '
 export const PERF = SIMULATION.physics.performance;
 const TRACTION = SIMULATION.physics.traction;
 
+/** The controller's command is motors-off: gravity is not compensated. */
+export function motorsOff(state: AtoState): boolean {
+  return state.phase === 'coast' || !!state.floating;
+}
+
 /** Running resistance with the motors off (m/s², positive). */
 export function coastResist(v: number): number {
   return PERF.resist + (PERF.resistV2 ?? 0) * v * v;
@@ -63,6 +68,8 @@ export const atoTractionAccel = (v: number): number => {
 export type AtoPhase = 'traction' | 'hold' | 'coast' | 'brake';
 export interface AtoState {
   phase: AtoPhase; recovered: boolean; neutral: number; plannedCoast?: boolean;
+  /** This step's hold command is motors-off inside the level's band (D257). */
+  floating?: boolean;
   brakeEntrySpeed?: number; brakeEntryDistance?: number; brakeEntryGrade?: number;
   /** Last distance during terminal preparation; an authority moving farther
    * away releases the latch, but shedding our own traction cannot release it. */
@@ -77,10 +84,14 @@ export interface SectionPlan {
   samples: { remaining: number; speed: number }[];
   coastValid?: boolean;
   completed?: boolean;
+  /** Width of the motors-off band below the cruise speed (m/s), from the run level. */
+  floatBand?: number;
 }
 export interface AtoInput {
   v: number; a: number; target: number; cruise: number; stopDist: number;
   remaining: number; plan?: SectionPlan; grade?: number; dt?: number; protecting?: boolean; brakeRate?: number;
+  /** Motors-off band below the cruise speed (m/s); defaults to the plan's. */
+  floatBand?: number;
 }
 
 /** Symmetric brake effort: linear build-up, constant middle, linear release.
@@ -179,6 +190,7 @@ function terminalBrakeRequest(state:AtoState,v:number,stopDist:number,brakeRate:
 export function atoControl(state: AtoState, input: AtoInput): number {
   const { v, a, stopDist, remaining, plan } = input;
   const dt = input.dt ?? .1;
+  state.floating = false;
   const brakeRate=input.brakeRate??PERF.bPlan;
   const cutoff = Math.min(input.cruise, plan?.cutoff ?? input.cruise);
   const target = Math.min(input.target,cutoff);
@@ -256,8 +268,17 @@ export function atoControl(state: AtoState, input: AtoInput): number {
   const aim = Math.max(0, Math.min(target, cutoff));
   if (state.phase === 'traction' && speedAfterEasing(v, a) >= aim - .1) state.phase = 'hold';
   if (state.phase === 'hold') {
-    if (v < aim - PERF.atoSpeedHysteresis) state.phase = 'traction';
-    else return Math.max(-coastResist(v), Math.min(atoTractionAccel(v), (aim - v) * .6));
+    // D257: holding a speed is motors off down to the bottom of the level's
+    // band, then traction back to the top; only a falling grade that would
+    // carry the train past the top is held there with the brake.
+    // Only a cruise is floated: below it the aim is a braking or limit curve,
+    // which a coast would undershoot (and from a few km/h never recover).
+    const float = aim >= cutoff - .1 ? input.floatBand ?? plan?.floatBand ?? 0 : 0;
+    if (v < aim - Math.max(PERF.atoSpeedHysteresis, float)) state.phase = 'traction';
+    else if (float > 0 && !(v >= aim - .1 && (input.grade ?? 0) > coastResist(v))) {
+      state.floating = true;
+      return v > .1 ? -coastResist(v) : 0;
+    } else return Math.max(-coastResist(v), Math.min(atoTractionAccel(v), (aim - v) * .6));
   }
   return Math.min(atoTractionAccel(v), Math.max(0, (aim - speedAfterEasing(v, a)) * 1.2 + .15));
 }
@@ -364,19 +385,19 @@ export function levelBand(level: number): { band: number; lower: number } {
 export function levelAccel(state: { v: number; a: number; coast: boolean }, level: number, vT: number, vCruise: number, stopAt: number,
   controller: AtoState = { phase: 'traction', recovered: false, neutral: 0 }, options: {brakeRate?:number;protecting?:boolean;grade?:number} = {}): number {
   const vc = levelTarget(level, vT, vCruise, state.v);
-  const result=atoControl(controller, { v: state.v, a: state.a, target: vc, cruise: vc, stopDist: stopAt, remaining: stopAt,
-    protecting: options.protecting ?? false, brakeRate: options.brakeRate,grade:options.grade });
-  state.coast=controller.phase==='coast';
+  // The cruise is the level's own speed, so a lower braking/limit target is not floated.
+  const cruise = Math.max(vc, levelTarget(level, vCruise, vCruise, state.v));
+  const result=atoControl(controller, { v: state.v, a: state.a, target: vc, cruise, stopDist: stopAt, remaining: stopAt,
+    protecting: options.protecting ?? false, brakeRate: options.brakeRate,grade:options.grade,floatBand:levelBand(level).band });
+  state.coast=motorsOff(controller);
   return result;
 }
 
 /** The same cruise reduction for traction control and the CM recommendation. */
 export function levelCruise(level: number, ceiling: number): number {
-  const {lower,band}=levelBand(level);
-  // 【假设】Continuous holding takes the midpoint of the existing coast band:
-  // its speed falls with time under running resistance. Preserve
-  // the grade's existing average-speed meaning without retuning its data.
-  return Math.max(.1,ceiling-lower-band/2);
+  // D257: the level's band is coasted below this speed (atoControl), as in
+  // D67; D135's hold at the band midpoint is withdrawn.
+  return Math.max(.1,ceiling-levelBand(level).lower);
 }
 
 export function levelTarget(level: number, target: number, cruise: number, speed = Infinity): number {
@@ -585,18 +606,19 @@ export type SectionGrade = (x: number) => number;
 interface SectionTrace { x: number[]; v: number[]; a: number[]; eta: number[]; segment: number[]; state: AtoState[] }
 /** A trial run asked only one question stops once its answer is settled: the
  * eta only grows and an invalid coast never becomes valid again. */
-interface SectionTrial { trace?: SectionTrace; from?: SectionTrace; etaAtLeast?: number; etaAbove?: number; validity?: boolean }
+interface SectionTrial { trace?: SectionTrace; from?: SectionTrace; etaAtLeast?: number; etaAbove?: number; validity?: boolean; floatBand?: number }
 
 /** The integrator's controller state always carries every AtoState field, in
  * one order: one object shape for the hot loop (an absent optional field and
  * an undefined one read the same in atoControl). Keep in step with AtoState. */
 function copyAtoState(s: AtoState): AtoState {
-  return { phase: s.phase, recovered: s.recovered, neutral: s.neutral, plannedCoast: s.plannedCoast, brakeEntrySpeed: s.brakeEntrySpeed,
+  return { phase: s.phase, recovered: s.recovered, neutral: s.neutral, plannedCoast: s.plannedCoast, floating: s.floating, brakeEntrySpeed: s.brakeEntrySpeed,
     brakeEntryDistance: s.brakeEntryDistance, brakeEntryGrade: s.brakeEntryGrade, terminalApproachDistance: s.terminalApproachDistance };
 }
 /** Every AtoState field (keep in step with the interface): equal states give equal controller runs. */
 function sameAtoState(p: AtoState, q: AtoState): boolean {
   return p.phase === q.phase && p.recovered === q.recovered && Object.is(p.neutral, q.neutral) && p.plannedCoast === q.plannedCoast
+    && !!p.floating === !!q.floating
     && Object.is(p.brakeEntrySpeed, q.brakeEntrySpeed) && Object.is(p.brakeEntryDistance, q.brakeEntryDistance)
     && Object.is(p.brakeEntryGrade, q.brakeEntryGrade) && Object.is(p.terminalApproachDistance, q.terminalApproachDistance);
 }
@@ -606,7 +628,7 @@ function integrateSection(dist: number, initialV: number, initialA: number, cuto
   trial: SectionTrial = {}): SectionPlan {
   const { trace, from } = trial;
   const etaAtLeast = trial.etaAtLeast ?? Infinity, etaAbove = trial.etaAbove ?? Infinity, validity = !!trial.validity;
-  const plan: SectionPlan = { cutoff, coastAt, coastFloor: coastFloor(cutoff), eta: 0, samples: [], coastValid:true, completed:false };
+  const plan: SectionPlan = { cutoff, coastAt, coastFloor: coastFloor(cutoff), eta: 0, samples: [], coastValid:true, completed:false, floatBand: trial.floatBand ?? 0 };
   if (!(dist > 0) || !Number.isFinite(dist)) return plan;
   const dt = .1;
   const boundaries: { end: number; cap: number }[] = [];
@@ -656,7 +678,7 @@ function integrateSection(dist: number, initialV: number, initialA: number, cuto
     // normal neutral transition at a lower static limit can be slower.
     if (state.phase === 'coast' && state.plannedCoast && remaining > v*v/(2*PERF.bPlan)+Math.max(3,v*.8) && v < plan.coastFloor-.1) plan.coastValid=false;
     // effort against the grade, as in movement.ts
-    const want = state.phase === 'coast' && command === -coastResist(v) ? command : command > 0 ? Math.max(command - aG, command) : command - aG;
+    const want = motorsOff(state) && command === -coastResist(v) ? command : command > 0 ? Math.max(command - aG, command) : command - aG;
     a = jerkLimited(a, Math.max(-PERF.bService, Math.min(atoTractionAccel(v), want)), dt);
     const net = v === 0 && a <= Math.max(0, -aG) ? 0 : a + aG;
     const nextV = Math.max(0,v+net*dt);
@@ -725,6 +747,7 @@ export function sectionEta(dist: number, v: number, cruise: number, limits?: rea
 export function sectionPlan(dist: number, v: number, budget: number, ceiling: number,
   limits?: readonly SectionLimit[], margin = 0, a = 0, level = 1, grade?: SectionGrade): SectionPlan {
   ceiling = levelCruise(level,ceiling);
+  let floatBand = levelBand(level).band;
   // Runs at one cutoff share their steps up to the coast point (SectionTrace).
   const traces = new Map<number, SectionTrace>();
   // Complete runs by (cutoff, coast point): a repeated trial (earliestLegal's
@@ -750,15 +773,26 @@ export function sectionPlan(dist: number, v: number, budget: number, ceiling: nu
       // A base run stopped by its question still records a true prefix: a
       // coast point beyond it falls back to a full run.
       const record = trace ? undefined : { x: [], v: [], a: [], eta: [], segment: [], state: [] } as SectionTrace;
-      const base = integrateSection(dist,v,a,speed,-1,limits,margin,false,grade,{ trace: record, ...question });
+      const base = integrateSection(dist,v,a,speed,-1,limits,margin,false,grade,{ trace: record, floatBand, ...question });
       if (record) traces.set(speed, trace = record);
       if (coast < 0) return base;
     }
-    return integrateSection(dist,v,a,speed,coast,limits,margin,false,grade,{ from: trace, ...question });
+    return integrateSection(dist,v,a,speed,coast,limits,margin,false,grade,{ from: trace, floatBand, ...question });
   };
-  const fast = run(Math.max(.1,ceiling),-1);
+  let fast = run(Math.max(.1,ceiling),-1);
+  if (Number.isFinite(dist) && dist > 0 && floatBand > 0 && budget < fast.eta - 1e-6) {
+    // Short of slack for the whole float band: float only as deep as the budget allows
+    // (none when late: recovery holds the running speed), then spend what is left as below.
+    const held = (band: number) => integrateSection(dist,v,a,Math.max(.1,ceiling),-1,limits,margin,false,grade,{ floatBand: band }).eta;
+    let lo = 0, hi = floatBand;
+    if (held(0) >= budget) hi = 0;
+    else for (let i=0;i<8;i++) { const mid=(lo+hi)/2; if (held(mid) > budget) hi=mid; else lo=mid; }
+    floatBand = lo;
+    traces.clear(); complete.clear();
+    fast = run(Math.max(.1,ceiling),-1);
+  }
   if (!Number.isFinite(dist) || !(dist > 0) || budget <= fast.eta)
-    return integrateSection(dist,v,a,Math.max(.1,ceiling),-1,limits,margin,true,grade);
+    return integrateSection(dist,v,a,Math.max(.1,ceiling),-1,limits,margin,true,grade,{ floatBand });
   let cutoff = Math.max(.1,ceiling), coastAt = -1, lowerCutoff = level !== 1;
   const earliestLegal = (speed: number): SectionPlan => {
     let lo=0,hi=dist;
@@ -803,7 +837,7 @@ export function sectionPlan(dist: number, v: number, budget: number, ceiling: nu
     cutoff=(lo+hi)/2;
     coastAt=level===1?earliestLegal(cutoff).coastAt:-1;
   }
-  return integrateSection(dist,v,a,cutoff,coastAt,limits,margin,true,grade);
+  return integrateSection(dist,v,a,cutoff,coastAt,limits,margin,true,grade,{ floatBand });
 }
 
 /** Compatibility for callers needing only the solved traction cutoff. */

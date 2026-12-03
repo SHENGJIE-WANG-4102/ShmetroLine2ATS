@@ -27,7 +27,7 @@ import {
 import { originStandAt } from '../calibration';
 import { OPERATIONS, STATIONS, LINE_INFO } from '../../data/current';
 import { ahead, chainAhead } from '../topology';
-import { matchPool } from './pool';
+import { matchPool, takeCar, type PoolRule } from './pool';
 import { createMoves, THROUGH_MIN, dutyDebugOn, dutyDebug, setTrace, getTrace, T, fmt, type Car, type Want, type Yard, type LeadBooking, type RunOn } from './moves';
 
 export { dutyDebug };
@@ -163,12 +163,21 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       link(car.trip, want.trip);
       cars.splice(cars.indexOf(car), 1); wants.splice(wants.indexOf(want), 1);
     }
-    const result = matchPool(cars, wants, {
+    const rule: PoolRule<Car, Want> = {
       order: 'latest',
       maxWait: (car, want) => car.trip.dir === want.trip.dir ? THROUGH_WAIT
         : waitLimit(T, true, arr(car.trip)),
       admit: (car, want) => turnAllowed(car.trip, want.trip) && (car.trip.dir === want.trip.dir || reserve(T, arr(car.trip), want.at)),
-    });
+    };
+    // a published departure cannot be moved later to meet a car just short of it (D173 below):
+    // it takes its car before the free stream does, which can still be shifted or fed
+    for (const want of wants.filter(w => locked.has(w.id)).sort((a, b) => a.at - b.at)) {
+      const car = takeCar(cars, want, rule);
+      if (!car) continue;
+      link(car.trip, want.trip);
+      wants.splice(wants.indexOf(want), 1);
+    }
+    const result = matchPool(cars, wants, rule);
     for (const [id, car] of result.pairs) link(car.trip, trips[id]);
     // A car that turns at its station just short of a departure takes it nevertheless, rather than leave a depot car to run it.
     // First with the stand shortened: the origin stand is wanted, not required, only the physical turn is. Then (D173),

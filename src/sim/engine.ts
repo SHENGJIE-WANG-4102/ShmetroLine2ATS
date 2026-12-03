@@ -8,7 +8,7 @@ import { requestUtoControl, utoStep, startUtoReset, utoFleetTick, utoRetreatEffo
 import { energyTick, newEnergy, type EnergyState } from './energy';
 import { gradePermille } from './gradient';
 import { buildTopology, linkChain, type Topology } from './topology';
-import { computeRunTimes, type RunTimes } from './dynamics';
+import { computeRunTimes, motorsOff, type AtoState, type RunTimes } from './dynamics';
 import {
   generatePlan, initialDepotStock, terminalReuseRejections, type PlanContext,
 } from './timetable';
@@ -67,6 +67,9 @@ let sharedTable: RouteTable | null = null;
  * between launches (buildCache.ts, D186). */
 export const sharedRunTimes = (): RunTimes | null => sharedRt;
 export function primeRunTimes(rt: RunTimes) { sharedRt ??= rt; }
+
+/** The controller phase as the motors see it: floating at the cutoff (D257) is coasting. */
+const atoPhaseOf = (state: AtoState | undefined) => state && motorsOff(state) ? 'coast' : state?.phase;
 
 export class Sim {
   topo: Topology;
@@ -848,7 +851,7 @@ export class Sim {
         rm: tr.mode === 'RM',
         vTarget: tr.vTarget, tgtV: tr.tgtV, tgtD: Number.isFinite(tr.tgtD) ? tr.tgtD : -1, tgtReason: tr.tgtReason,
         vRecommended: tr.manual && tr.mode === 'CM' ? tr.vRecommended ?? 0 : undefined,
-        atoPhase: (tr.ato?.state ?? tr.atoMove)?.phase, runStartedAt: tr.phaseSince,
+        atoPhase: atoPhaseOf(tr.ato?.state ?? tr.atoMove), runStartedAt: tr.phaseSince,
         grade: gradePermille(this.topo, tr.link, tr.off, tr.dir), slip: tr.slip,
         stopDist: Number.isFinite(tr.stopDist) ? tr.stopDist : -1, a: tr.a, manual: tr.manual, notch: tr.notch, atoDriver: tr.atoDriver, reverser: tr.reverser ?? 1, doorEnable: doorEnable(this, tr),
         dwellLeft: tr.phase === 'dwell' || tr.phase === 'reversing' ? Math.max(0, tr.dwellUntil - this.t) : 0,

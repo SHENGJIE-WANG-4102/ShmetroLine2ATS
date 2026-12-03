@@ -52,12 +52,17 @@ describe('local inverter take selection and motor phases', () => {
   });
   it('missing local recordings stay silent without scheduling or an unhandled rejection', async () => {
     const gain = { value: 0, setTargetAtTime: vi.fn() };
-    const ctx = { currentTime: 1, createGain: () => ({ gain, connect: vi.fn() }), decodeAudioData: vi.fn(), createBufferSource: vi.fn() };
+    // D261: the take runs through the car-body filters and a short room before the output
+    const node = () => { const n: Record<string, unknown> = { gain: { value: 0 }, frequency: { value: 0 }, Q: { value: 0 } }; n.connect = vi.fn((to: unknown) => to); return n; };
+    const ctx = { currentTime: 1, sampleRate: 48000, createGain: () => ({ ...node(), gain }), createBiquadFilter: vi.fn(node), createConvolver: vi.fn(node),
+      createBuffer: (channels: number, length: number) => ({ getChannelData: () => new Float32Array(length), numberOfChannels: channels }),
+      decodeAudioData: vi.fn(), createBufferSource: vi.fn() };
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     const sound = new VvvfSound(ctx as unknown as AudioContext, {} as AudioNode);
     await new Promise(resolve => setTimeout(resolve, 0));
     sound.set('power', 10, 1, identity);
-    expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 1, .12);
+    expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 1, .25);
+    expect(ctx.createBiquadFilter).toHaveBeenCalledTimes(3);expect(ctx.createConvolver).toHaveBeenCalledTimes(1);
     expect(ctx.decodeAudioData).not.toHaveBeenCalled();
     expect(ctx.createBufferSource).not.toHaveBeenCalled();
   });

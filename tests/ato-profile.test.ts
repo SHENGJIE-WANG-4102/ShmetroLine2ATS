@@ -198,7 +198,8 @@ describe('section ATO trajectory', () => {
     const plan=sectionPlan(5918,0,314,77/3.6,limits,3/3.6);
     expect(plan.completed).toBe(true);expect(plan.coastValid).toBe(true);
     expect(plan.cutoff*3.6).toBeGreaterThanOrEqual(75);
-    expect(plan.coastAt).toBeGreaterThan(0);
+    // D257: the float band below the cutoff spends this slack (was a planned coast point)
+    expect(plan.floatBand).toBeGreaterThan(0);
     expect(Math.abs(plan.eta-314)).toBeLessThan(.5);
     expect(plan.samples.filter(p=>p.remaining<=198).every(p=>p.speed<=57/3.6+.1)).toBe(true);
     const state:AtoState={phase:'brake',recovered:false,neutral:0};
@@ -253,11 +254,15 @@ describe('section ATO trajectory', () => {
   });
   it.each([['GJH','PXL','UP',72278,false],['LYL','ZJG','DN',43200,true]]as const)(
     'keeps the real %s → %s approach to a few stages without frame-by-frame brake cycling',(origin,destination,dir,clock,expectCeilingChange)=>{
-    const sim=createProbeWorld(),step=sim.step.bind(sim),phases:string[]=[],ceilings=new Set<number>();
+    const sim=createProbeWorld(),step=sim.step.bind(sim),phases:string[]=[],ceilings=new Set<number>(),pulses:number[]=[];let last:string|undefined;
     const from=STATIONS.findIndex(s=>s.id===origin),to=STATIONS.findIndex(s=>s.id===destination);
     sim.step=()=>{step();const tr=sim.trainList.find(t=>t.svc==='probe');
       if(tr?.tasks[0]?.k!=='stop'||tr.tasks[0].station!==to)return;
-      const phase=tr.ato?.state.phase;if(tr.ato)ceilings.add(tr.ato.ceiling);
+      const raw=tr.ato?.state.phase;if(tr.ato)ceilings.add(tr.ato.ceiling);
+      // D257: running at the cutoff floats (motors off) and re-applies traction at the band's
+      // foot: that sawtooth is one cruise stage, its pulses are checked for spacing instead
+      const phase=raw==='traction'||raw==='hold'?'cruise':raw;
+      if(raw==='traction'&&last!=='traction')pulses.push(sim.t);last=raw;
       if(phase&&phase!==phases.at(-1))phases.push(phase);
     };
     const row=probeSection(sim,from,to,dir,clock);
@@ -265,7 +270,7 @@ describe('section ATO trajectory', () => {
     // D172 near berth at PXL: after braking to the approach restriction the
     // train holds it before the final stop brake (…brake,coast,hold,brake).
     expect(phases.length).toBeLessThanOrEqual(10);
-    expect(phases.filter(p=>p==='traction').length).toBeLessThanOrEqual(2);
+    for(let i=1;i<pulses.length;i++)expect(pulses[i]-pulses[i-1]).toBeGreaterThan(5);
     // D173: replans choose among fixed ATO steps; a line without steps still
     // retunes its continuous ceiling during the approach.
     const top=Math.max(...ceilings);
@@ -276,17 +281,21 @@ describe('section ATO trajectory', () => {
   it('keeps a full live section to a few stages and respects the coast-end floor', () => {
     const dist=4000,plan=sectionPlan(dist,0,sectionEta(dist,0,22)+15,22);
     const state:AtoState={phase:'traction',recovered:false,neutral:0};
-    let x=0,v=0,a=0,changes=0,previous=state.phase,minCoast=Infinity;
+    let x=0,v=0,a=0,changes=0,previous='cruise',minCoast=Infinity,t=0,lastPulse=-Infinity,minGap=Infinity,wasTraction=true;
     for(let i=0;i<4000;i++){
       const remaining=dist-x;
       if(remaining<.4&&v<.35)break;
       const target=Math.min(22,Math.sqrt(Math.max(0,2*PERF.bPlan*(remaining-.2))));
       const c=atoControl(state,{v,a,target,cruise:22,stopDist:remaining,remaining,plan,dt:.1});
-      if(state.phase!==previous){changes++;previous=state.phase;}
+      // D257: traction ↔ hold at the cutoff is the float sawtooth of one cruise stage
+      const stage=state.phase==='traction'||state.phase==='hold'?'cruise':state.phase;
+      if(stage!==previous){changes++;previous=stage;}
+      if(state.phase==='traction'&&!wasTraction&&t>0){minGap=Math.min(minGap,t-lastPulse);lastPulse=t;}
+      wasTraction=state.phase==='traction';t+=.1;
       if(state.phase==='coast'&&remaining>v*v/(2*PERF.bPlan)+Math.max(3,v*.8))minCoast=Math.min(minCoast,v);
       a=jerkLimited(a,c,.1);const nv=Math.max(0,v+a*.1);x+=(v+nv)*.05;v=nv;
     }
-    expect(changes).toBeLessThanOrEqual(6);expect(minCoast).toBeGreaterThanOrEqual(plan.coastFloor-.15);
+    expect(changes).toBeLessThanOrEqual(6);expect(minGap).toBeGreaterThan(5);expect(minCoast).toBeGreaterThanOrEqual(plan.coastFloor-.15);
     expect(x).toBeLessThanOrEqual(dist+.3);expect(dist-x).toBeLessThan(.4);expect(v).toBeLessThan(.35);
   });
 });

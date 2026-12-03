@@ -61,8 +61,15 @@ const PERF: SimulationExtras['physics']['performance'] = {
  */
 const TRACTION: [number, number][] = [[0, 1], [40 / 3.6, 1], [50 / 3.6, 420 / 560], [80 / 3.6, 180 / 560]];
 
+/** Per run level: `lower` takes the cruise speed below the ceiling, `band` is
+ * coasted with the motors off below it before traction resumes (D257).
+ * 【假设】level 1's 5 km/h: 02A05 2026-12-01 coasts in mid-section lose
+ * 0–8 km/h before traction (user's field measurement: running speed −5). */
 export const PHYSICS = { performance: PERF, traction: TRACTION, levelBands: {
-  1: { band: 0, lower: 0 }, 2: { band: 5 / 3.6, lower: 0 },
-  3: { band: 10 / 3.6, lower: 6.5 / 3.6 }, 4: { band: 10 / 3.6, lower: 9.5 / 3.6 },
+  1: { band: 5 / 3.6, lower: 0 }, 2: { band: 5 / 3.6, lower: 0 },
+  3: { band: 10 / 3.6, lower: 6.5 / 3.6 },
+  // D257: level 4 (diagram night level, D163) lower 9.5→11.9 keeps its run time
+  // change equal to level 1's, so the one default allowance restores both.
+  4: { band: 10 / 3.6, lower: 11.9 / 3.6 },
 } };
 export const ENERGY = { mass: 290e3, passengerMass: 60, tractionEfficiency: .85, regenEfficiency: .8, sectionLength: 2500, levelLate: 20 };

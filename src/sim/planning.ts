@@ -39,21 +39,29 @@ export function noWorse(sim: Sim, plan: Plan, reactivated?: ReadonlySet<number>)
   return addedPlanErrors(sim, plan, liveIssues(sim, plan, reactivated)).length === 0;
 }
 
+const clock = (t: number) => { const s = Math.round(t) % 86400; return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}`; };
+
 /** Existing possession table is the sole source. Check the actual planned
  * run windows, including empty moves between a yard and its portal station. */
 export function possessionIssues(sim: Sim, plan: Plan, reactivated: ReadonlySet<number> = new Set()): PlanIssue[] {
   const works = sim.possessions.filter(p => p.state !== 'done' && p.state !== 'cancelled');
   if (!works.length) return [];
   const issues: PlanIssue[] = [];
+  // A planned possession is requested only once its sections are clear (env.ts possessionClear):
+  // a run through it postpones the work (施工顺延) until the last such run has passed.
+  const postponed = new Map<number, { until: number; name: string }>();
   const check = (from: number, to: number, at: number, until: number, name: string, dir: string) => {
     if (until < sim.t) return;
     for (const p of works) {
       const end = p.to <= sim.t && p.state !== 'planned' ? Infinity : p.to;
       if (at >= end || until <= Math.max(sim.t, p.from)) continue;
-      if (p.sections.some(id => {
+      if (!p.sections.some(id => {
         const section = sim.topo.sections[id];
         return section.track === dir && section.chainFrom < Math.max(from,to) && section.chainTo > Math.min(from,to);
-      })) issues.push({ severity:'error', code:'POSSESSION', t:Math.max(at,sim.t,p.from), text:`${name} 经过施工封锁：${p.name}` });
+      })) continue;
+      if (p.state !== 'planned') { issues.push({ severity:'error', code:'POSSESSION', t:Math.max(at,sim.t,p.from), text:`${name} 经过施工封锁：${p.name}` }); continue; }
+      const last = postponed.get(p.id);
+      if (!last || until > last.until) postponed.set(p.id, { until, name });
     }
   };
   for (const trip of plan.trips) if (!trip.cancelled && !trip.completed) {
@@ -74,6 +82,12 @@ export function possessionIssues(sim: Sim, plan: Plan, reactivated: ReadonlySet<
     const yard = sim.topo.depots[move.depot].junctionChain;
     const from = move.delta < 0 ? yard : station, to = move.delta < 0 ? station : yard;
     check(from,to,move.window?.[0]??move.time,move.window?.[1]??move.time,`表号 ${block.svc} 出入段`,to>from?'DN':'UP');
+  }
+  for (const [id, last] of postponed) {
+    const p = works.find(w => w.id === id)!;
+    issues.push(last.until >= p.to
+      ? { severity:'error', code:'POSSESSION', t:p.from, text:`${last.name} 运行到 ${clock(last.until)}，施工封锁 ${p.name}（至 ${clock(p.to)}）已无施工时间` }
+      : { severity:'warn', code:'POSSESSION', t:p.from, text:`施工顺延：${p.name} 原定 ${clock(p.from)} 封锁，等 ${last.name} 通过后约 ${clock(last.until)} 起` });
   }
   return issues;
 }

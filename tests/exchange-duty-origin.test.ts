@@ -8,8 +8,9 @@ import { fixtureTrain } from './helpers/fixture-train';
 
 function fixture(station:number){
  const sim=new Sim({dayType:'weekday',date:'2026-10-19',dateLabel:'exchange-origin',startTime:14400,seed:129,noPossessions:true,autoDispatch:false});
- sim.t=32100;
+ // take the first train out on the line, then move the clock: no depot exit need fall after 32100 s
  const late=fixtureTrain(sim),rear=structuredClone(late);
+ sim.t=32100;
  for(const tr of [...sim.trainList])if(tr!==late)sim.removeTrain(tr);
  rear.id=999;rear.vehicle='02092';sim.addTrain(rear);
  const first=sim.plan.trips.length,block=sim.plan.blocks.length;

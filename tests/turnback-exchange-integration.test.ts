@@ -10,8 +10,9 @@ import { fixtureTrain } from './helpers/fixture-train';
 describe('turnback then duty exchange',()=>{
  it('rebuilds the earlier shortened trip through its actual terminal',()=>{
   const sim=new Sim({dayType:'weekday',date:'2026-10-19',dateLabel:'turnback-exchange',startTime:14400,seed:125,noPossessions:true,autoDispatch:false});
-  sim.t=31000;
+  // take the first train out on the line, then move the clock: no depot exit need fall after 31000 s
   const late=fixtureTrain(sim),rear=structuredClone(late);
+  sim.t=31000;
   for(const tr of [...sim.trainList])if(tr!==late)sim.removeTrain(tr);
   rear.id=999;rear.vehicle='02092';sim.addTrain(rear);
   const first=sim.plan.trips.length,block=sim.plan.blocks.length;

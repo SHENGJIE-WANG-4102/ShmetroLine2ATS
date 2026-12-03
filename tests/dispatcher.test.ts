@@ -114,7 +114,10 @@ describe('dispatcher commands', () => {
     // before 10:00): the morning's surplus cars return from 10:00 on, the
     // 北翟路 lead is busy until about 10:30 and 国家会展中心 has no car for
     // an added departure then; the window starts after that wave.
-    const preset = { from: 10.5 * 3600, to: 11 * 3600, headway: 900 };
+    // D257 (float running): the base's westbound arrivals at 国家会展中心 shift, no base car
+    // ends there before 10:30 and the 北翟路 lead feeds only every other slot until about 11:30
+    // (10:30 window: 5 of 6; 11:00: 5 of 6); the window starts after that.
+    const preset = { from: 11.5 * 3600, to: 12 * 3600, headway: 900 };
     const before = sim.plan.trips.length;
     const ov = sim.command({ c: 'overlay', id: 'ciie', ...preset });
     expect(ov.ok, ov.msg).toBe(true);
@@ -135,7 +138,7 @@ describe('dispatcher commands', () => {
     const last = Math.max(...running.map(t => t.stops.at(-1)!.arr));
     runFor(sim, last + 600 - sim.t, stepCheck);
     expect(running.filter(t => t.completed).length).toBeGreaterThanOrEqual(Math.ceil(.9 * running.length));
-  }, 300_000); // the added services run until about 12:30: some 13000 simulated seconds
+  }, 360_000); // the added services run until about 13:00: some 15000 simulated seconds
 
   it('R4 exchanges the duty of a late train with the on-time same-route trip behind it', () => {
     const sim = makeSim('weekday', H);

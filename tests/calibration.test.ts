@@ -105,14 +105,18 @@ describe('D74 diagram ATO levels',()=>{
   // the soft start/stop adds ~3.8 s to the physical run); the airport 60 km/h
   // limit and continuous night-grade performance data stay in the physical run.
   // D171: portal at 52500 m, elevated 60 and HTS–airport 50 limits add ~300 s.
-  for(const [level,dn,up] of [[3,5063.8,5065.7],[4,5223.3,5224.2]]){
+  // D257: levels float within their band below the cutoff (D135's midpoint hold withdrawn):
+  // level 3 runs ~2 s a section faster (5063.8/5065.7 before); level 4's lower 11.9 km/h keeps
+  // its gain over level 1 (5223.3/5224.2 before).
+  for(const [level,dn,up] of [[3,4928.0,4942.2],[4,5212.2,5229.9]]){
    const rt=s.rt.byLevel![level];
    expect(Math.abs(rt.dn.reduce((a,b)=>a+b,0)-dn),`level ${level} DN`).toBeLessThanOrEqual(10);
    expect(Math.abs(rt.up.reduce((a,b)=>a+b,0)-up),`level ${level} UP`).toBeLessThanOrEqual(10);
   }
-  expect(levelBand(1)).toEqual({band:0,lower:0});expect(levelBand(2)).toEqual({band:5/3.6,lower:0});
-  expect(levelBand(3)).toEqual({band:10/3.6,lower:6.5/3.6});expect(levelBand(4)).toEqual({band:10/3.6,lower:9.5/3.6});
-  expect(OPERATIONS.sectionRunAllowanceS).toBe(21.6); // D249: 18.7 + the measured-physics gain 2.91 s
+  // D257: level 1 floats 5 km/h as level 2 does (field: coast to running speed − 5, then traction)
+  expect(levelBand(1)).toEqual({band:5/3.6,lower:0});expect(levelBand(2)).toEqual({band:5/3.6,lower:0});
+  expect(levelBand(3)).toEqual({band:10/3.6,lower:6.5/3.6});expect(levelBand(4)).toEqual({band:10/3.6,lower:11.9/3.6});
+  expect(OPERATIONS.sectionRunAllowanceS).toBe(19.2); // D257: 21.6 − the mean level-1 float cost 2.43 s
  });
  it('chooses levels at interval departure, including a trip crossing into the night band',()=>{
   const s=make(),departure=20*3600+29*60+55;
