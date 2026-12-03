@@ -7,14 +7,21 @@ export type VvvfMode = 'power' | 'brake' | 'cruise' | 'off';
 type Clip = 'power' | 'brake';
 export interface VvvfIdentity { vehicle: string; runStartedAt: number; t: number }
 const GRAIN = .12, HOP = GRAIN / 2, LOOKAHEAD = .12, JITTER = .025, IDLE = .8;
-// D261: the recordings are electromagnetic pick-ups; in the 02A05 cabin (12-01 ride, 38–56 km/h)
-// the motor adds 1.5–4.5 dB over coasting only in 630 Hz–3.2 kHz, nothing above 4 kHz, and is
-// masked below 500 Hz: about 11 dB (power) / 9 dB (electric brake) under the rolling sound.
-// Full level is set for that against the cabin rolling clip, through the car body's band. The
-// rolling clip carries almost nothing above 2 kHz, so the body band stops at 1.1 kHz: accelerating
-// from 3–30 km/h then rises over coasting by the recorded amount in every 1/3-octave band.
-const VOLUME = .08, CRUISE_HIGH = 64, CRUISE_LOW = 54, BRAKE_TAIL = 8;
-const BODY_HIGHPASS_HZ = 400, BODY_LOWPASS_HZ = 1100, ROOM_S = .25, ROOM_WET = .3, RAMP_S = .25;
+// D261/D262: the recordings are electromagnetic pick-ups. Level and band are fitted, per speed band,
+// so that accelerating rises over coasting (45–56 km/h) by what the 02A05 cabin recording shows in
+// each 1/3-octave band, over the 12-01 cabin loops; then +3 dB at the user's request (2026-12-04).
+// The pick-up is relatively quieter in the cabin at speed than when starting.
+const VOLUME_BY_KMH: readonly (readonly [number, number])[] = [[0, .19], [15, .11], [35, .09], [50, .052]];
+const CRUISE_HIGH = 64, CRUISE_LOW = 54, BRAKE_TAIL = 8;
+const BODY_HIGHPASS_HZ = 400, BODY_LOWPASS_HZ = 3500, ROOM_S = .25, ROOM_WET = .3, RAMP_S = .25;
+/** Full-effort gain at a speed: linear between the fitted points, held past the ends. */
+export function cabinVvvfGain(v: number): number {
+  const kmh = v * 3.6, i = VOLUME_BY_KMH.findIndex(([k]) => k > kmh);
+  if (i === 0) return VOLUME_BY_KMH[0][1];
+  if (i < 0) return VOLUME_BY_KMH.at(-1)![1];
+  const [k0, g0] = VOLUME_BY_KMH[i - 1], [k1, g1] = VOLUME_BY_KMH[i];
+  return g0 + (g1 - g0) * (kmh - k0) / (k1 - k0);
+}
 
 /** A short decaying-noise impulse: the cabin the rolling recording was made in. Seeded, so
  * every session hears the same room. */
@@ -89,9 +96,9 @@ export class VvvfSound {
 
   constructor(private ctx: AudioContext, dest: AudioNode) {
     this.out = ctx.createGain(); this.out.gain.value = 0;
-    // the car body: a 2nd-order high-pass and a 6th-order Butterworth low-pass, then a little room
+    // the car body: a 2nd-order high-pass and a 4th-order Butterworth low-pass, then a little room
     const high = ctx.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = BODY_HIGHPASS_HZ; high.Q.value = Math.SQRT1_2;
-    const lows = [.5176, Math.SQRT1_2, 1.9319].map(q => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = BODY_LOWPASS_HZ; f.Q.value = q; return f; });
+    const lows = [.5412, 1.3066].map(q => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = BODY_LOWPASS_HZ; f.Q.value = q; return f; });
     const room = ctx.createConvolver(); room.buffer = cabinImpulse(ctx);
     const wet = ctx.createGain(); wet.gain.value = ROOM_WET;
     const body = lows.reduce<AudioNode>((from, f) => from.connect(f), this.out.connect(high));
@@ -113,7 +120,7 @@ export class VvvfSound {
     this.power = chooseVvvfTake(identity, 'power', VVVF_TAKES.filter(t => this.buf.has(t.power.file)));
     this.brake = chooseVvvfTake(identity, 'brake', VVVF_TAKES.filter(t => this.buf.has(t.brake.file)));
     const enabled = this.ready && (mode === 'brake' ? this.brake : this.power);
-    let target = mode === 'off' || !enabled ? 0 : VOLUME * this.volumeScale * (.35 + .65 * Math.min(1, Math.max(0, level)));
+    let target = mode === 'off' || !enabled ? 0 : cabinVvvfGain(v) * this.volumeScale * (.35 + .65 * Math.min(1, Math.max(0, level)));
     const f = v * VVVF_HZ_PER_MS;
     if (mode === 'brake' && f < BRAKE_TAIL) target *= 2 - f / BRAKE_TAIL;
     this.out.gain.setTargetAtTime(target, now, RAMP_S);

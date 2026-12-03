@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VVVF_TAKES } from '../src/data/audio/vvvf';
-import { chooseVvvfTake, inverterMode, VvvfSound, vvvfTimeAt } from '../src/ui/vvvf';
+import { cabinVvvfGain, chooseVvvfTake, inverterMode, VvvfSound, vvvfTimeAt } from '../src/ui/vvvf';
 import type { TrainSnap } from '../src/sim/model';
 
 const identity = { vehicle: '02113', runStartedAt: 43100.1, t: 43118 };
@@ -50,6 +50,13 @@ describe('local inverter take selection and motor phases', () => {
       expect(table.every(([t, f], i) => t >= 0 && f >= 0 && (!i || t > table[i - 1][0]))).toBe(true);
     }
   });
+  it('cabin gain falls from starting to running speed and holds past the fitted ends (D262)', () => {
+    const at = (kmh: number) => cabinVvvfGain(kmh / 3.6);
+    for (let kmh = 0; kmh < 90; kmh += 5) expect(at(kmh + 5)).toBeLessThanOrEqual(at(kmh));
+    expect(at(0)).toBeGreaterThan(at(50));
+    expect(at(80)).toBe(at(50));
+    expect(at(-1)).toBe(at(0));
+  });
   it('missing local recordings stay silent without scheduling or an unhandled rejection', async () => {
     const gain = { value: 0, setTargetAtTime: vi.fn() };
     // D261: the take runs through the car-body filters and a short room before the output
@@ -62,7 +69,7 @@ describe('local inverter take selection and motor phases', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     sound.set('power', 10, 1, identity);
     expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 1, .25);
-    expect(ctx.createBiquadFilter).toHaveBeenCalledTimes(4);expect(ctx.createConvolver).toHaveBeenCalledTimes(1);
+    expect(ctx.createBiquadFilter).toHaveBeenCalledTimes(3);expect(ctx.createConvolver).toHaveBeenCalledTimes(1);
     expect(ctx.decodeAudioData).not.toHaveBeenCalled();
     expect(ctx.createBufferSource).not.toHaveBeenCalled();
   });

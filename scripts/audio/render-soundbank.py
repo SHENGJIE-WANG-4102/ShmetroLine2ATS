@@ -205,10 +205,11 @@ def main():
             a = np.concatenate((a, original[count:-count]))
         if fixed_source:
             a *= 10 ** (source_gains[fixed_source]['gainDB'] / 20)
-            fade_in = min(round(clip.get('fadeInS', .04) * RATE), len(a) // 4)
-            fade_out = min(round(clip.get('fadeOutS', .04) * RATE), len(a) // 4)
-            a[:fade_in] *= np.linspace(0, 1, fade_in)
-            a[-fade_out:] *= np.linspace(1, 0, fade_out)
+            if not clip.get('loopCrossfadeS'):  # a loop keeps its seam: no fades
+                fade_in = min(round(clip.get('fadeInS', .04) * RATE), len(a) // 4)
+                fade_out = min(round(clip.get('fadeOutS', .04) * RATE), len(a) // 4)
+                a[:fade_in] *= np.linspace(0, 1, fade_in)
+                a[-fade_out:] *= np.linspace(1, 0, fade_out)
         else:
             a, _ = normalise(a, target)
             fade = min(round((1.5 if clip.get('truncatedTail') else .015) * RATE), len(a) // 4)
