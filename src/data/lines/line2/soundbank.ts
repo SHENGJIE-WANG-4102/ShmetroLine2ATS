@@ -25,6 +25,9 @@ export const SOURCE_GAIN_REFERENCES = [
   { source: 'platform-03', range: [15.40, 18.62], targetLUFS: -16 },
   { source: 'ride-east', range: [17.16, 49.50], targetLUFS: -16 },
   { source: 'ride-west', range: [11.60, 38.20], targetLUFS: -16 },
+  // D262: no PA is audible in the 12-01 recording; one gain (-6.5 dB) matches the old ride-east loops
+  // inside the bands they kept (rolling 40–700 Hz: -8.7 dB, idle 35–160 Hz: -4.4 dB, averaged).
+  { source: 'ride-1201', range: [1040, 1056], targetLUFS: -22.06 },
 ] as const;
 export const SOUND_BANK: readonly SoundClip[] = [
   { id: 'arrive-dn', file: 'arrive-dn.mp3', kind: 'arrive', station: '江苏路', direction: 'DN', side: 'east', source: 'platform-03', range: [26, 42], stopAt: 14, anchorErrorS: 1, both: false, confidence: 'medium' },
@@ -41,8 +44,8 @@ export const SOUND_BANK: readonly SoundClip[] = [
   FIELD_1016_TERMINAL_CLIP,
   ONBOARD_HOLD_CLIP,
   ...DOOR_BANK,
-  {"id":"onboard-rolling","file":"onboard-rolling.mp3","kind":"interior-rolling","station":"浦东南路","direction":"shared","side":"shared","source":"ride-east","range":[947,963],"loopCrossfadeS":1,"effects":"rolling-noise","both":false,"confidence":"medium"},
-  {"id":"onboard-idle","file":"onboard-idle.mp3","kind":"interior-idle","station":"静安寺","direction":"shared","side":"shared","source":"ride-east","range":[134,146],"loopCrossfadeS":1,"effects":"cabin-floor","both":false,"confidence":"medium"},
+  {"id":"onboard-rolling","file":"onboard-rolling.mp3","kind":"interior-rolling","station":"淞虹路","direction":"shared","side":"shared","source":"ride-1201","sourceGain":"ride-1201","range":[1040,1056],"loopCrossfadeS":1,"both":false,"confidence":"medium"},
+  {"id":"onboard-idle","file":"onboard-idle.mp3","kind":"interior-idle","station":"蟠祥路·国家会计学院","direction":"shared","side":"shared","source":"ride-1201","sourceGain":"ride-1201","range":[1467,1479],"loopCrossfadeS":1,"both":false,"confidence":"medium"},
 ];
 
 export { clipDuration } from '../../audioUtils';

@@ -65,6 +65,10 @@ export const RECORDING_SOURCES: RecordingSource[] = [
     kind: 'ride', durationS: 1854.86, clockStart: '21:05', clockStartPrecision: 'minute', recordedDate: '2026-10-16',
     vehicleLabel: '02A05', from: '北新泾', to: '浦东南路', directions: ['DN'],
     note: 'Filename clock is approximate to the minute; entry into 北新泾 is captured before its first recorded departure.' },
+  { id: 'ride-1201', filename: 'audio.m4a',
+    kind: 'ride', durationS: 1682.9, clockStart: '21:03', clockStartPrecision: 'minute', recordedDate: '2026-12-01',
+    vehicleLabel: '02A05', from: '中山公园', to: '蟠祥路·国家会计学院', directions: ['UP'],
+    note: 'MetroLog cabin audio in reference/line2/Measured_Data/Train_Performance/20261201_210345_2号线往SNAI_02A05_21.03/; pass it with --source-map. 【假设】 end stations from the 8 intervals and the 5.4 km fifth interval (淞虹路→虹桥2号航站楼).' },
 ];
 
 
