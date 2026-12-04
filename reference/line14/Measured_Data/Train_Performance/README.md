@@ -44,3 +44,5 @@
 - 计算代码：`../../../line2/Measured_Data/Train_Performance/analysis/metrolog_analysis.py`；本趟用的区间划分：`segments.json`。
 - 这一趟手机全程没被拿动，所以纵向直接用全程的主成分方向，用起步/制动平台切分区间，静止窗取两段之间的平坦部分。
 - 误差：加/减速度平台约 ±0.05 m/s²；速度、距离约 ±15–20%；冲击率只能作量级参考。平台时长按"最强制动的 0.7 倍"作阈值，遇到分级制动时会偏短。
+
+和其他车型的对比（每种车一个最干净的站间）见 `../../../line2/Measured_Data/Train_Performance/compare_7classes.png`。

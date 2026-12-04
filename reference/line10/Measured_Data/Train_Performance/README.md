@@ -39,3 +39,5 @@
 cd reference\line10\Measured_Data\Train_Performance
 py -3.14 ..\..\..\line2\Measured_Data\Train_Performance\analysis\metrolog_analysis.py 20261204_222724_10号线_往基隆路_010206 segments.json intervals.csv
 ```
+
+和其他车型的对比（每种车一个最干净的站间）见 `../../../line2/Measured_Data/Train_Performance/compare_7classes.png`。

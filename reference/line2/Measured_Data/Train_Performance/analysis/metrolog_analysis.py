@@ -457,41 +457,42 @@ def metrics(t, a1, v, speed, gps_ok, a_gps):
     )
 
 
-def main(session_dir, seg_json, out_csv):
+def load_session(session_dir):
     T, A, t0 = load(session_dir)
-    gps = load_gps(session_dir, t0)
-    markers = load_markers(session_dir)
     pressure = load_optional_csv(f"{session_dir}/pressure.csv")
     pressure_data = None
     if not pressure.empty:
         pressure_data = {"t": (pressure.t_ns.values - t0) / 1e9, "hpa": pressure.hPa.values}
-    meta = {}
-    try:
-        meta = json.load(open(f"{session_dir}/meta.json", encoding="utf-8"))
-    except Exception:
-        pass
+    gps = load_gps(session_dir, t0)
+    if gps is not None:
+        gps["t_abs"] = gps["t"] + t0
+    return {"dir": session_dir, "T": T, "A": A, "t0": t0, "gps": gps,
+            "markers": load_markers(session_dir), "pressure": pressure_data}
 
-    if seg_json and seg_json.lower().startswith("accel"):
+
+def segments_for(sess, seg_spec):
+    """seg_spec: segments.json path, "accel[:站1,站2,…]", or "-"/"auto" (markers, else IMU)."""
+    T, A, t0 = sess["T"], sess["A"], sess["t0"]
+    if seg_spec and seg_spec.lower().startswith("accel"):
         # markers too sparse (only the first stations tapped): segment every stop from the IMU
-        names = seg_json.split(":", 1)[1].split(",") if ":" in seg_json else None
-        segs = auto_segments_from_accel(T, A, pressure_data, t0, names)
-    elif seg_json and seg_json.lower() not in ("-", "auto", "none"):
-        segs = json.load(open(seg_json, encoding="utf-8"))
+        names = seg_spec.split(":", 1)[1].split(",") if ":" in seg_spec else None
+        return auto_segments_from_accel(T, A, sess["pressure"], t0, names)
+    if seg_spec and seg_spec.lower() not in ("-", "auto", "none"):
+        segs = json.load(open(seg_spec, encoding="utf-8"))
         for s in segs:
             s.setdefault("from_station", "")
             s.setdefault("to_station", "")
             s.setdefault("stop_source", "json")
-    elif not markers.empty:
-        segs = segments_from_markers(markers, t0)
-    else:
-        segs = auto_segments_from_accel(T, A, pressure_data, t0)
+        return segs
+    if not sess["markers"].empty:
+        return segments_from_markers(sess["markers"], t0)
+    return auto_segments_from_accel(T, A, sess["pressure"], t0)
 
-    # absolute GPS times for the lat/lon lookup
-    if gps is not None:
-        gps["t_abs"] = gps["t"] + t0
 
-    rows = []
-    holds_all = []
+def analyse_segments(sess, segs):
+    """One dict per usable segment: the time series (t, a1, v, speed, used_gps) and metrics."""
+    T, A, gps = sess["T"], sess["A"], sess["gps"]
+    out = []
     prev_tb = None
     for k, s in enumerate(segs, 1):
         ta, tb = float(s["ta"]), float(s["tb"])
@@ -499,9 +500,9 @@ def main(session_dir, seg_json, out_csv):
         pre, post = s.get("pre"), s.get("post")
         if not pre or not post:
             pre, post = windows_for(ta, tb, prev_tb, next_ta)
+        prev_tb = tb
         res = interval(T, A, ta, tb, pre, post)
         if res is None:
-            prev_tb = tb
             continue
         t, a1, v, drift = res
         gs, ok = gps_for_segment(T, gps, ta, tb)
@@ -517,7 +518,6 @@ def main(session_dir, seg_json, out_csv):
         a_gps = a_speed if gs is not None else None
         m = metrics(t, a1, v, speed, ok, a_gps)
         if m is None:
-            prev_tb = tb
             continue
         tilt = gravity_change_deg(T, A, pre, post)
         valid = bool(
@@ -527,12 +527,20 @@ def main(session_dir, seg_json, out_csv):
             and (not np.isfinite(m["brake_plateau_mps2"]) or 0.1 <= m["brake_plateau_mps2"] <= 1.5)
         )
         # speed holds: GPS-derived derivative where GPS is used, IMU 1 Hz elsewhere
-        if gs is not None and used_gps.any():
-            a_hold = np.where(used_gps, a_speed, a1)
-        else:
-            a_hold = a1
-        holds = find_holds(t, speed, a_hold, m["i0"], m["i1"], gps)
-        for h in holds:
+        a_hold = np.where(used_gps, a_speed, a1) if gs is not None and used_gps.any() else a1
+        out.append({"k": k, "seg": s, "t": t, "a1": a1, "v": v, "speed": speed, "used_gps": used_gps,
+                    "drift": drift, "m": m, "tilt": tilt, "valid": valid,
+                    "holds": find_holds(t, speed, a_hold, m["i0"], m["i1"], gps)})
+    return out
+
+
+def main(session_dir, seg_json, out_csv):
+    sess = load_session(session_dir)
+    rows = []
+    holds_all = []
+    for r in analyse_segments(sess, segments_for(sess, seg_json)):
+        k, s, m, tilt, valid = r["k"], r["seg"], r["m"], r["tilt"], r["valid"]
+        for h in r["holds"]:
             holds_all.append({
                 "session": os.path.basename(os.path.normpath(session_dir)),
                 "interval": k,
@@ -562,7 +570,6 @@ def main(session_dir, seg_json, out_csv):
             row["note"] = ("手机姿态变了，速度/距离不可用" if tilt > 1.5
                            else "数据不可用（手机移动/下车走动）")
         rows.append(row)
-        prev_tb = tb
 
     # station intervals skip 补位 and invalid rows
     station_no = 0
