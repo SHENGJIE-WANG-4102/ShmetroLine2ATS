@@ -117,7 +117,10 @@ describe('dispatcher commands', () => {
     // D257 (float running): the base's westbound arrivals at 国家会展中心 shift, no base car
     // ends there before 10:30 and the 北翟路 lead feeds only every other slot until about 11:30
     // (10:30 window: 5 of 6; 11:00: 5 of 6); the window starts after that.
-    const preset = { from: 11.5 * 3600, to: 12 * 3600, headway: 900 };
+    // D263 (standby relay): the car that idled at 国家会展中心 from its first trip until midday now
+    // takes a departure and stands in the terminal standby place; the first 11:30 eastbound slot has
+    // no car (the 淞虹路 feeder arrives after it), so the window starts at 12:00.
+    const preset = { from: 12 * 3600, to: 12.5 * 3600, headway: 900 };
     const before = sim.plan.trips.length;
     const ov = sim.command({ c: 'overlay', id: 'ciie', ...preset });
     expect(ov.ok, ov.msg).toBe(true);
@@ -138,7 +141,7 @@ describe('dispatcher commands', () => {
     const last = Math.max(...running.map(t => t.stops.at(-1)!.arr));
     runFor(sim, last + 600 - sim.t, stepCheck);
     expect(running.filter(t => t.completed).length).toBeGreaterThanOrEqual(Math.ceil(.9 * running.length));
-  }, 360_000); // the added services run until about 13:00: some 15000 simulated seconds
+  }, 360_000); // the added services run until about 13:45: some 15000 simulated seconds
 
   it('R4 exchanges the duty of a late train with the on-time same-route trip behind it', () => {
     const sim = makeSim('weekday', H);

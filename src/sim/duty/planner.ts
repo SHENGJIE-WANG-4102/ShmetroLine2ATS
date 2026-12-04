@@ -254,7 +254,12 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       const stand = w && services.find(t => t.standby && t.to === T && arr(t) === w.from && t.next !== undefined && dep(trips[t.next]) === w.to);
       if (!w || !stand || !turnAllowed(stand, d)) continue;
       const out = trips[stand.next!];
-      const relief = result.spare.filter(c => c.trip.next === undefined && arr(c.trip) > w.from && turnAllowed(c.trip, out))
+      // D148: the place is held until the window's `need`; only from then on may a peak departure
+      // leave it empty until the relief comes in
+      const place = hotStandbyPlaces(topo).find(p => p.station === T && !p.depot && !p.serves);
+      const need = place && standbyWindows(ctx.dayType, place).find(x => x.from <= w.from && w.from < x.to)?.need;
+      const emptyFrom = need !== undefined && dep(d) >= need ? w.to : dep(d);
+      const relief = result.spare.filter(c => c.trip.next === undefined && arr(c.trip) > w.from && arr(c.trip) <= emptyFrom && turnAllowed(c.trip, out))
         .sort((x, y) => Math.abs(arr(x.trip) - dep(d)) - Math.abs(arr(y.trip) - dep(d)));
       release(T, w.from, w.to);
       const car = relief.find(c => {

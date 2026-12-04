@@ -73,7 +73,8 @@ describe('resource arbitration lookups', () => {
   });
 
   it('copies options exactly as structuredClone does, shared references included', () => {
-    const sim = makeSim('weekday', 8 * 3600), result = arbitrateResources(sim);
+    // samples are taken over a few moments: how many options one moment holds depends on the plan
+    const sim = makeSim('weekday', 8 * 3600);
     const shape = (root: unknown) => {
       const seen = new Map<object, number>(), out: unknown[] = [];
       const walk = (v: unknown): void => {
@@ -89,7 +90,7 @@ describe('resource arbitration lookups', () => {
       return JSON.stringify(out);
     };
     let options = 0;
-    for (const d of result.decisions.values()) for (const o of d.request.options) {
+    for (let i = 0; i < 20 && options <= 5; i++, runFor(sim, 30)) for (const d of arbitrateResources(sim).decisions.values()) for (const o of d.request.options) {
       const copy = arbitrationInternals.cloneData(o);
       expect(copy).not.toBe(o);
       expect(shape(copy)).toBe(shape(structuredClone(o)));
@@ -141,7 +142,7 @@ describe('resource arbitration lookups', () => {
   it('names a committed train only when that train is committed itself', () => {
     const sim = makeSim('weekday', 8 * 3600);
     let committed = 0;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 40 && committed <= 10; i++) {
       for (let sig = 0; sig < sim.topo.signals.length; sig++) {
         const id = committedTrain(sim, sig);
         expect(id).toBe(sim.trainList.find(t => committedTo(sim, t, sig))?.id ?? -1);
