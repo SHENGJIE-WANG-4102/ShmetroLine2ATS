@@ -14,6 +14,7 @@ import type { DmiData, TrainSnap } from '../sim/model';
 import { PERF } from '../sim/dynamics';
 import { FONT_CN, fmtTime } from './theme';
 import { LINE } from '../data/current';
+import { formatDrivingMode } from './drivingMode';
 import { drawStatusGrid, statusGridAlarmAt } from './dmiStatusGrid';
 import { drawTeal, tealAlarmAt } from './dmiTeal';
 import { startCue, departureCue, atoLampState } from './departCue';
@@ -68,7 +69,6 @@ export const NOTCHES: { v: number; label: string; cls: string }[] = [
 ];
 
 /** on-screen wording */
-const modeWord = (m: string) => m;
 
 // geometry measured on the rectified Line 2 photo (reference/dmi/IMG_20261021_202807)
 const CX = 266;
@@ -329,7 +329,7 @@ export class Dmi {
     c.font = `bold 44px ${FONT}`;
     c.textAlign = 'left';
     c.textAlign = 'center';
-    c.fillText(modeWord(t.mode), 560, 182);
+    c.fillText(formatDrivingMode(t.mode), 560, 182);
     c.fillText(t.level, 690, 182);
     c.textAlign = 'left';
     // 用户决定（2026-10-22）：显示距模型停车点的距离；非实机含义断言。
@@ -418,7 +418,8 @@ export class Dmi {
     c.fillStyle = C.white;
     c.font = `bold 26px ${FONT}`;
     c.textAlign = 'left';
-    c.fillText(LINE.ui.dmiModeLabel ?? `${modeWord(t.mode)}-${t.level}`, 125, y + 10);
+    const level = d?.avail.level ?? t.level;
+    c.fillText(LINE.ui.dmiModeLabel?.[level] ?? `${formatDrivingMode(d?.avail.mode ?? t.mode)}-${level}`, 125, y + 10);
     // train / door status: green = doors closed and locked, yellow = open, red = train fault
     hexagon(c, 478, y, d?.stopWin ?? 'none');
   }

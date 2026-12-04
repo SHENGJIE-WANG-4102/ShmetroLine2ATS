@@ -485,3 +485,10 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 公共文件：`scripts/audio/render-soundbank.py`（用固定增益的循环片段不再加 40 ms 淡入淡出，否则循环接缝会掉一下）、`src/ui/vvvf.ts`（`cabinVvvfGain`）、测试 `tests/vvvf.test.ts`（新增 `cabinVvvfGain` 单调、端点保持的断言）。2 号线数据：`ridelog.ts` 加音源 `ride-1201`，`soundbank.ts` 两个循环片段换源。
 - 渲染：`npx --no-install vite-node scripts/audio/slice-recordings.ts reference/line2/Measured_Data/recordings --source-map work/vvvf-cabin/sources.json --only onboard-rolling,onboard-idle`（`sources.json` 把 `ride-1201` 指到 MetroLog 目录里的 `audio.m4a`）。探针和对比在 `work/vvvf-cabin/`。
 
+
+## D265 2 号线 DMI 模式字样：AM/CM 显示 ATO/ATPM，TBTC 下最大可用模式 TBTC-ATO（2026-12-05，用户决定）
+
+- 定了什么：2 号线（navyDial）右上角驾驶模式，司机值守的 AM 显示「ATO」、CM 显示「ATPM」，DTO、RM 不变。写进 `src/ui/drivingMode.ts` 的 navyDial 字样表，所以调度界面、列车提示、侧栏等显示模式的地方一起改。门控模式（AA / AM / MM）是另一个字段，不变。
+- 表盘下方最大可用模式：原来固定 DTO-CBTC（D253），改为按列车当前能用的等级：CBTC 下 DTO-CBTC，TBTC 后备下 TBTC-ATO（用户 2026-12-05）。`dmiModeLabel` 从一个字符串改为按等级给字样（`src/data/ui.ts`、`src/data/lines/line2/ui.ts`），等级取 `availableMode`，没写的等级显示实时的「模式-等级」。部分取代 D253 的「固定 DTO-CBTC」。
+- 公共文件：`src/ui/dmi.ts`、`src/ui/drivingMode.ts`、`src/data/ui.ts`。11、14 号线不变。
+- 按用户要求本次没跑测试，只过了 tsc 和 check-rules。
