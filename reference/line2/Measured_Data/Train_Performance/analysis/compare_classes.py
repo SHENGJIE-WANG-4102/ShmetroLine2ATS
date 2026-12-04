@@ -38,11 +38,6 @@ L11_ORDER = ["嘉定北", "嘉定西", "白银路", "嘉定新城", "马陆", "�
              "祁连山路", "李子园", "上海西站", "真如", "枫桥路", "曹杨路"]
 
 CLASSES = [
-    dict(key="04A01", line="4号线", name="04A01（西门子）", color="#e07b00",
-         dir=f"{REF}/line4/Measured_Data/Train_Performance/20261202_221833_4号线内圈宜山路", seg="-",
-         date="12-02", stations=["中潭路", "上海火车站", "宝山路", "海伦路", "临平路"]),
-    dict(key="11", line="11号线", name="（车型未记）", color="#a5262f",
-         dir=f"{REF}/line11/实测/第1次/原始数据", seg="-", date="11-19", stations=L11_ORDER, dist=L11_DIST),
     dict(key="02A01", line="2号线", name="02A01", color="#3d8f3d",
          dir=f"{L2}/20261204_212932_2号线_往蟠祥路·国家会计学院_020096",
          seg="accel:凌空路,川沙,华夏东路,创新中路,唐镇,广兰路,金科路,张江高科,龙阳路,世纪公园,上海科技馆,世纪大道,浦东南路,陆家嘴",
@@ -53,9 +48,14 @@ CLASSES = [
          date="12-04", dist=L2_DIST),
     dict(key="02A05", line="2号线", name="02A05", color="#7a52c7",
          dir=f"{L2}/20261201_210345_2号线往SNAI_02A05_21.03", seg=f"{L2}/segments.json", date="12-01"),
+    dict(key="04A01", line="4号线", name="04A01（西门子）", color="#e07b00",
+         dir=f"{REF}/line4/Measured_Data/Train_Performance/20261202_221833_4号线内圈宜山路", seg="-",
+         date="12-02", stations=["中潭路", "上海火车站", "宝山路", "海伦路", "临平路"]),
     dict(key="10A01", line="10号线", name="10A01【假设】", color="#b38a00",
          dir=f"{REF}/line10/Measured_Data/Train_Performance/20261204_222724_10号线_往基隆路_010206",
          seg=f"{REF}/line10/Measured_Data/Train_Performance/segments.json", date="12-04"),
+    dict(key="11", line="11号线", name="（车型未记）", color="#a5262f",
+         dir=f"{REF}/line11/实测/第1次/原始数据", seg="-", date="11-19", stations=L11_ORDER, dist=L11_DIST),
     dict(key="14A01", line="14号线", name="14A01（全自动）", color="#2a9d63",
          dir=f"{REF}/line14/Measured_Data/Train_Performance/20261201_204210_14桂桥路测试1",
          seg=f"{REF}/line14/Measured_Data/Train_Performance/segments.json", date="12-01"),
