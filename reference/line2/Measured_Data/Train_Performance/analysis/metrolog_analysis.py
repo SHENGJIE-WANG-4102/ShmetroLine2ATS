@@ -171,14 +171,39 @@ def segments_from_markers(markers, t0):
     } for s in segs if s["stop"]["t_ns"] > s["start"]["t_ns"]]
 
 
+def runs(mask, max_gap):
+    """[start, end) index pairs of True runs, merging gaps shorter than max_gap samples."""
+    out = []
+    start = None
+    for i, c in enumerate(mask):
+        if c and start is None:
+            start = i
+        elif not c and start is not None:
+            if out and start - out[-1][1] < max_gap:
+                out[-1][1] = i
+            else:
+                out.append([start, i])
+            start = None
+    if start is not None:
+        if out and start - out[-1][1] < max_gap:
+            out[-1][1] = len(mask)
+        else:
+            out.append([start, len(mask)])
+    return [tuple(r) for r in out]
+
+
 def auto_segments_from_accel(T, A, pressure, t0, stations=None):
     """Stops from the IMU, for recordings without (or with too few) markers.
 
     Pass 1: coarse stop blocks = low vibration and flat pressure for >= 15 s (gaps < 6 s merged).
     Pass 2: inside each block the train is standing only where the 1 s low-passed accel vector
-    equals the block's rest gravity. Smooth ATO traction and braking are as quiet as a dwell, so
-    pass 1 alone overstates each dwell by ~15 s and cuts every run short (2026-12-04 data).
-    Blocks whose vibration median stays >= 0.08 m/s^2 are constant-speed running on viaduct
+    is within 0.15 m/s^2 of the rest gravity (braking sits ~0.55 off, traction ~1.0). Smooth ATO traction and braking are as quiet as a dwell, so pass 1
+    alone overstates each dwell and cuts every run short (2026-12-04 data). The rest gravity is
+    the densest vector pooled over the blocks within +-10 min, not per block: a 15-20 s braking
+    tail at a steady 0.55 m/s^2 can outnumber a noisy dwell inside one block (Line 10, 12-04),
+    while across several stops the standing vector always wins. A per-block rest would then
+    read the braking as standing and the 3-6 degree gap as "the phone moved".
+    Blocks much shakier than the ride's typical stop are constant-speed running on viaduct
     (no piston wind, so pressure is flat too), not stops. `stations` names the stops in order.
     """
     mag = np.linalg.norm(A, axis=1)
@@ -188,32 +213,30 @@ def auto_segments_from_accel(T, A, pressure, t0, stations=None):
         pr = pd.Series(np.interp(T, pressure["t"], pressure["hpa"])).rolling(
             int(2 * FS), center=True, min_periods=10).std().to_numpy()
         calm &= np.nan_to_num(pr, nan=9) < 0.03
-    blocks = []
-    start = None
-    for i, c in enumerate(calm):
-        if c and start is None:
-            start = i
-        elif not c and start is not None:
-            if blocks and (start - blocks[-1][1]) / FS < 6.0:
-                blocks[-1][1] = i
-            else:
-                blocks.append([start, i])
-            start = None
-    if start is not None:
-        blocks.append([start, len(calm)])
+    blocks = [(a, b) for a, b in runs(calm, int(6 * FS)) if (b - a) / FS >= 15.0]
     low = pd.DataFrame(A).rolling(int(FS), center=True, min_periods=10).mean().to_numpy()
-    stops = []
+    found = []
     for i0, i1 in blocks:
-        if (i1 - i0) / FS < 15.0:
+        mid = (i0 + i1) / 2
+        pool = np.concatenate([low[a:b:30] for a, b in blocks if abs((a + b) / 2 - mid) <= 600 * FS])
+        dense = (np.linalg.norm(pool[:, None, :] - pool[None, :, :], axis=2) < 0.05).sum(1)
+        rest = pool[np.argmax(dense)]
+        # Boarding shakes the car, so the quiet block can end before the doors close; follow the
+        # gravity vector up to 60 s past the block on both sides instead.
+        w0, w1 = max(0, i0 - int(60 * FS)), min(len(low), i1 + int(60 * FS))
+        standing = np.linalg.norm(low[w0:w1] - rest, axis=1) < 0.15
+        spans = [(w0 + a, w0 + b) for a, b in runs(standing, int(6 * FS))  # door bumps
+                 if w0 + a < i1 and w0 + b > i0]
+        if not spans:
             continue
-        pts = low[i0:i1:30]
-        dense = (np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2) < 0.05).sum(1)
-        rest = pts[np.argmax(dense)]
-        standing = np.where(np.linalg.norm(low[i0:i1] - rest, axis=1) < 0.10)[0]
-        j0, j1 = i0 + standing[0], i0 + standing[-1]
-        if np.nanmedian(vib[j0:j1 + 1]) >= 0.08:
-            continue
-        stops.append((j0 / FS, j1 / FS))
+        j0, j1 = max(spans, key=lambda r: min(r[1], i1) - max(r[0], i0))
+        if (j1 - j0) / FS >= 5.0:
+            found.append((j0, j1, float(np.nanmedian(vib[j0:j1]))))
+    # How quiet a standing train is depends on where the phone lies (seat, hand, lap), so the
+    # viaduct-running cut is relative: 1.6x the ride's typical stop vibration (~0.08 on 12-04
+    # Line 2 with stops at 0.04-0.07; Line 10 stops sit at 0.08-0.10).
+    typical = np.median([v for _, _, v in found]) if found else 0.0
+    stops = [(a / FS, b / FS) for a, b, v in found if v < 1.6 * typical]
     if stations and len(stations) != len(stops):
         raise SystemExit(f"found {len(stops)} stops {[(round(a), round(b)) for a, b in stops]} "
                          f"but {len(stations)} station names were given")

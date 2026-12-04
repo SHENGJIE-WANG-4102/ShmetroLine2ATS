@@ -1,68 +1,73 @@
 [
  {
-  "ta": 85.5,
-  "tb": 158.7,
+  "ta": 85.41,
+  "tb": 178.53,
   "pre": [
-   71.5,
-   85.0
+   71.41,
+   84.91
   ],
   "post": [
-   159.2,
-   174.7
+   179.03,
+   194.53
   ],
-  "dwell_before_s": 55.4,
-  "dwell_after_s": 62.0,
-  "rest_tilt_deg": 0.24,
+  "dwell_before_s": 36.3,
+  "dwell_after_s": 27.9,
   "from_station": "天潼路",
-  "to_station": "四川北路"
+  "to_station": "四川北路",
+  "stop_source": "auto",
+  "note": ""
  },
  {
-  "ta": 220.7,
-  "tb": 297.1,
+  "ta": 206.41,
+  "tb": 296.93,
   "pre": [
-   206.7,
-   220.2
+   192.41,
+   205.91
   ],
   "post": [
-   297.6,
-   313.1
+   297.43,
+   312.93
   ],
-  "dwell_before_s": 62.0,
-  "dwell_after_s": 27.7,
-  "rest_tilt_deg": 0.44,
+  "dwell_before_s": 27.9,
+  "dwell_after_s": 28.3,
   "from_station": "四川北路",
-  "to_station": "海伦路"
+  "to_station": "海伦路",
+  "stop_source": "auto",
+  "note": ""
  },
  {
-  "ta": 324.8,
-  "tb": 429.1,
+  "ta": 325.24,
+  "tb": 428.88,
   "pre": [
-   310.8,
-   324.3
+   311.24,
+   324.74
   ],
   "post": [
-   429.6,
-   445.1
+   429.38,
+   444.88
   ],
-  "dwell_before_s": 27.7,
-  "dwell_after_s": 28.1,
-  "rest_tilt_deg": 0.4,
+  "dwell_before_s": 28.3,
+  "dwell_after_s": 28.6,
   "from_station": "海伦路",
-  "to_station": "邮电新村"
+  "to_station": "邮电新村",
+  "stop_source": "auto",
+  "note": ""
  },
  {
-  "ta": 456.0,
+  "ta": 457.48,
   "tb": 549.5,
   "pre": [
-   443.0,
-   455.5
+   443.48,
+   456.98
   ],
   "post": [
-   443.0,
-   455.5
+   443.48,
+   456.98
   ],
+  "dwell_before_s": 28.6,
   "from_station": "邮电新村",
   "to_station": "四平路",
-  "note": "录音在四平路停稳后1.8 s结束，没有到站后的静止窗，终点重力借用邮电新村发车前"
+  "stop_source": "auto",
+  "note": "录音在四平路停稳后 1.8 s 结束，没有到站后的静止窗，终点重力借用邮电新村发车前"
  }
 ]
