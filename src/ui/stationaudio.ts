@@ -6,7 +6,7 @@
  */
 import { SOUND_BANK, SOUNDBANK_DIRECTORY, clipDuration, type SoundClip, type SoundKind } from '../data/audio/soundbank';
 import { STATIONS, EXPOSED, stationChainages } from '../data/current';
-import { PERF } from '../sim/dynamics';
+import { trainPerformance } from '../sim/dynamics';
 import type { PisData, Snapshot, TrainSnap } from '../sim/model';
 import type { Topology } from '../sim/topology';
 
@@ -14,7 +14,7 @@ export const VVVF_MAX_RATE = 5;
 export const STATION_ALIGNMENT_S = 3;
 type Direction = 'DN' | 'UP';
 export interface StationTrain {
-  id: number; trip: string; direction: Direction; mode: TrainSnap['mode'];
+  id: number; /** braking follows the stock (D264); without it, the line's reference stock */ vehicle?: string; trip: string; direction: Direction; mode: TrainSnap['mode'];
   manual: boolean; rm: boolean; failed: boolean; eb: boolean; inService: boolean;
   phase: TrainSnap['phase']; v: number; a: number; distance: number;
   nextStation: number; atStation: boolean; doors: boolean; doorClosing: boolean; dwellLeft: number;
@@ -40,7 +40,7 @@ export function stationFrame(snap: Snapshot, station: number | null, topo: Topol
 export function audioTrain(tr: TrainSnap, station: number | null, topo: Topology): StationTrain {
   const link = topo.links[tr.link], platform = topo.platforms[link?.platform ?? -1];
   const direction = platform?.track ?? (link?.track === 'UP' || link?.track === 'DN' ? link.track : tr.dir === 1 ? 'DN' : 'UP');
-  return { id: tr.id, trip: tr.trip, direction, mode: tr.mode, manual: tr.manual, rm: tr.rm, failed: tr.failed,
+  return { id: tr.id, vehicle: tr.vehicle, trip: tr.trip, direction, mode: tr.mode, manual: tr.manual, rm: tr.rm, failed: tr.failed,
     eb: tr.eb, inService: tr.inService, phase: tr.phase, v: tr.v, a: tr.a, distance: tr.stopDist,
     nextStation: tr.nextStation, atStation: station !== null && platform?.station === station,
     doors: tr.doors, doorClosing: tr.doorClosing, dwellLeft: tr.dwellLeft };
@@ -62,10 +62,10 @@ export function predictStationStop(tr: StationTrain): number | null {
  * position-triggered announcement where an ATO train would start it. */
 export function stopEstimate(tr: StationTrain): number | null {
   if (tr.phase !== 'run' || !Number.isFinite(tr.v) || !Number.isFinite(tr.a) || tr.v <= .2 || !Number.isFinite(tr.distance) || tr.distance <= 0) return null;
-  const b = PERF.bPlan;
+  const { bPlan: b, jerk } = trainPerformance(tr.vehicle ?? '');
   const brakeDistance = tr.v * tr.v / (2 * b);
   if (brakeDistance > tr.distance + tr.v * STATION_ALIGNMENT_S) return null;
-  const jerkCorrection = Math.pow(Math.max(0, tr.a + b), 2) / (2 * b * PERF.jerk);
+  const jerkCorrection = Math.pow(Math.max(0, tr.a + b), 2) / (2 * b * jerk);
   return Math.max(0, tr.distance - brakeDistance) / tr.v + tr.v / b + jerkCorrection;
 }
 function usable(clip: SoundClip, kind: SoundKind, direction: Direction): boolean {

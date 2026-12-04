@@ -8,7 +8,7 @@ import { requestUtoControl, utoStep, startUtoReset, utoFleetTick, utoRetreatEffo
 import { energyTick, newEnergy, type EnergyState } from './energy';
 import { gradePermille } from './gradient';
 import { buildTopology, linkChain, type Topology } from './topology';
-import { computeRunTimes, motorsOff, type AtoState, type RunTimes } from './dynamics';
+import { computeRunTimes, motorsOff, trainPerformance, withPerformance, type AtoState, type RunTimes } from './dynamics';
 import {
   generatePlan, initialDepotStock, terminalReuseRejections, type PlanContext,
 } from './timetable';
@@ -417,9 +417,11 @@ export class Sim {
     // the 1 Hz tick, commands) must be indexed before this step's motion scan.
     if (this.bodyDirty) indexBodies(this);
     for (const tr of this.trainList) {
-      utoAttendantEffort(tr);
-      utoRetreatEffort(this,tr);
-      updateTrainMotion(this, tr, dt);
+      withPerformance(trainPerformance(tr.vehicle), () => {
+        utoAttendantEffort(tr);
+        utoRetreatEffort(this,tr);
+        updateTrainMotion(this, tr, dt);
+      });
       const display = tr.departureDisplay;
       if (display) {
         if (display.remaining !== undefined) display.remaining -= tr.lastDs;

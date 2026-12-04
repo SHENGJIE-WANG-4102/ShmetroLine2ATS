@@ -5,10 +5,29 @@
  */
 import type { Topology } from './topology';
 import { nextStations } from './topology';
-import { OPERATIONS, SIMULATION } from '../data/current';
+import { OPERATIONS, SIMULATION, fleetEntry } from '../data/current';
 import { profileOf, heightAt, gradeAccelAt, brakingSpeedH, type Profile } from './gradient';
 
-export const PERF = SIMULATION.physics.performance;
+type Performance = typeof SIMULATION.physics.performance;
+/** The line's reference stock: the timetable's run times are planned with it. While one train
+ * moves, `withPerformance` binds its own stock's figures here (D264). */
+export let PERF: Performance = SIMULATION.physics.performance;
+const byVehicle = new Map<string, Performance>();
+/** A vehicle's performance: the line's reference figures with its stock type's measured ones over them. */
+export function trainPerformance(vehicle: string): Performance {
+  let perf = byVehicle.get(vehicle);
+  if (!perf) {
+    const own = SIMULATION.physics.vehicleTypes?.[fleetEntry(vehicle)?.type ?? ''];
+    byVehicle.set(vehicle, perf = own ? { ...SIMULATION.physics.performance, ...own } : SIMULATION.physics.performance);
+  }
+  return perf;
+}
+/** Runs one train's control and motion with its own stock's performance. */
+export function withPerformance<T>(perf: Performance, run: () => T): T {
+  const outer = PERF;
+  PERF = perf;
+  try { return run(); } finally { PERF = outer; }
+}
 const TRACTION = SIMULATION.physics.traction;
 
 /** The controller's command is motors-off: gravity is not compensated. */

@@ -8,7 +8,7 @@ import type { PisData, PisRow, TrackDir } from './model';
 import { STATIONS, LINE_INFO, SIMULATION, stationOpened } from '../data/current';
 const RULES = SIMULATION.pis;
 import { FIRST_LAST } from '../data/current';
-import { PERF } from './dynamics';
+import { PERF, trainPerformance } from './dynamics';
 import { effectiveStops, serviceEnd } from './timetable';
 
 /** Platform countdown: it counts down to the train standing in the platform
@@ -68,10 +68,10 @@ export function selectPisFirstLast(station: string, track: TrackDir, first?: Pis
 /** time for a train at `v` to stand at its stopping point `d` ahead: on at
  *  its speed, then braking as ATO plans it; a train standing or crawling
  *  (held at a signal) is given the old rough allowance */
-export function timeToStop(v: number, d: number): number {
+export function timeToStop(v: number, d: number, bPlan = PERF.bPlan): number {
   if (v < 1) return d / 8 + 8;
-  const brake = v * v / (2 * PERF.bPlan);
-  return d > brake ? (d - brake) / v + v / PERF.bPlan : 2 * d / v;
+  const brake = v * v / (2 * bPlan);
+  return d > brake ? (d - brake) / v + v / bPlan : 2 * d / v;
 }
 
 export function computePis(sim: Sim, station: number): PisData {
@@ -88,7 +88,7 @@ export function computePis(sim: Sim, station: number): PisData {
       if (t.k !== 'stop') continue;
       let eta: number;
       if (i === 0 && tr.phase === 'dwell') eta = sim.t;
-      else if (i === 0 && Number.isFinite(tr.stopDist)) eta = sim.t + timeToStop(tr.v, tr.stopDist);
+      else if (i === 0 && Number.isFinite(tr.stopDist)) eta = sim.t + timeToStop(tr.v, tr.stopDist, trainPerformance(tr.vehicle).bPlan);
       else eta = Math.max(prevEta + 45, (t.arr ?? t.dep ?? sim.t) + late);
       prevEta = eta;
       if (t.station !== station) continue;

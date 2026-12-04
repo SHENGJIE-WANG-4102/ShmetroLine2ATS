@@ -4,8 +4,10 @@ import type { FirstLastRow } from './types';
 type Day = 'weekday' | 'weekend';
 type Direction = 'DN' | 'UP';
 type HolidayClock = number | 'closure';
+/** A stock's running performance (m/s, m/s², m/s³). */
+export interface SimPerformance { aMax: number; atoAccelMax: number; atoSpeedHysteresis: number; atoNeutralS: number; atoBrakeRampFraction: number; atoStopSnap?: { speed: number; distance: number; margin: number }; atoSoftStart?: { speed: number; accel: number }; atoSoftStop?: { releaseS: number }; jerk: number; bService: number; bPlan: number; bEbGuaranteed: number; bPermit: number; bEb: number; vMax: number; vRM: number; vCouple: number; atoMargin: number; atoFastMargin: number; atpTolerance: number; resist: number; resistV2?: number }
 export interface SimulationExtras {
-  physics: { performance: { aMax: number; atoAccelMax: number; atoSpeedHysteresis: number; atoNeutralS: number; atoBrakeRampFraction: number; atoStopSnap?: { speed: number; distance: number; margin: number }; atoSoftStart?: { speed: number; accel: number }; atoSoftStop?: { releaseS: number }; jerk: number; bService: number; bPlan: number; bEbGuaranteed: number; bPermit: number; bEb: number; vMax: number; vRM: number; vCouple: number; atoMargin: number; atoFastMargin: number; atpTolerance: number; resist: number; resistV2?: number }; traction: [number, number][]; levelBands: Record<number, { band: number; lower: number }> };
+  physics: { performance: SimPerformance; /** a stock type's measured figures over the line's reference ones (D264) */ vehicleTypes?: Record<string, Partial<SimPerformance>>; traction: [number, number][]; levelBands: Record<number, { band: number; lower: number }> };
   energy: { mass: number; passengerMass: number; tractionEfficiency: number; regenEfficiency: number; sectionLength: number; levelLate: number };
   calibration: {
     /** Optional explicit station dwell budget; default retains the demand model. */
