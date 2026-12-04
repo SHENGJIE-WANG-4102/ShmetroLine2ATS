@@ -498,11 +498,9 @@ function scrollButton(c: CanvasRenderingContext2D, b: { x: number; y: number; w:
 /** wheel / axle status: scalloped ring with a letter (Line 2 photos) on an axle line (Casco) */
 
 function wheel(c: CanvasRenderingContext2D, x: number, y: number, glyph: 'B' | 'M' | '') {
-  // brake-disc symbol after the Casco video close-up (user 2026-12-05), drawn as if seen slightly from
-  // above: the thick outer ring sits high; the inner ring with the letter, and the two square brackets
-  // with their axle stubs, sit lower on one axis, the brackets tucked under the outer ring
-  const hub = y + 4;
-  const rim = y - 5;
+  // brake-disc symbol (Line 2 cab photo 2026-10-21, Casco video): one thick ring with the letter,
+  // flanked by square brackets as tall as the ring, their flanges reaching in to the ring and a
+  // short axle stub out from the middle of each
   c.strokeStyle = C.white;
   c.fillStyle = C.white;
   c.lineCap = 'butt';
@@ -510,22 +508,17 @@ function wheel(c: CanvasRenderingContext2D, x: number, y: number, glyph: 'B' | '
   for (const s of [-1, 1]) {
     const bx = x + s * 27;
     c.beginPath();
-    c.moveTo(x + s * 19, hub - 11); c.lineTo(bx, hub - 11); c.lineTo(bx, hub + 11); c.lineTo(x + s * 19, hub + 11);
-    c.moveTo(bx, hub); c.lineTo(bx + s * 9, hub);
+    c.moveTo(x + s * 19, y - 19); c.lineTo(bx, y - 19); c.lineTo(bx, y + 19); c.lineTo(x + s * 19, y + 19);
+    c.moveTo(bx, y); c.lineTo(bx + s * 8, y);
     c.stroke();
   }
-  c.fillStyle = C.bg;
-  c.beginPath(); c.arc(x, rim, 23, 0, Math.PI * 2); c.fill();
   c.lineWidth = 4.5;
-  c.beginPath(); c.arc(x, rim, 23, 0, Math.PI * 2); c.stroke();
-  c.lineWidth = 2.5;
-  c.beginPath(); c.arc(x, hub, 13, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.arc(x, y, 20, 0, Math.PI * 2); c.stroke();
   // B standing / braking, M from the start (user photos 2026-11-02), empty while coasting
-  c.fillStyle = C.white;
-  c.font = `bold 18px ${LATIN}`;
+  c.font = `bold 26px ${LATIN}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(glyph, x, hub + 1);
+  c.fillText(glyph, x, y + 1);
   c.textAlign = 'left';
   c.textBaseline = 'alphabetic';
 }
