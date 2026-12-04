@@ -67,7 +67,7 @@ export const HQ_LATE_RUN: FixedRun = {
   departures: [23 * 3600 + 4 * 60, 23 * 3600 + 30 * 60],
   board: ['HQZ', 'HQ2'],
   alight: ['SHR', 'WNL', 'ZSG', 'JAS', 'RMG', 'SJD'],
-  depotFrom: 'BZL', depotTo: 'LYD',
+  depotFrom: 'LYD', depotTo: 'LYD',
 };
 export const FIXED_LATE_TRAINS: FixedRun[] = [HQ_LATE_RUN];
 

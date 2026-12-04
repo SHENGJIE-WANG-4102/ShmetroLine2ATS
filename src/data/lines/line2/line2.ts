@@ -306,7 +306,7 @@ export const LAYOUT = {
   loops: [
     { id: 'GLL', name: '广兰路中间线', station: 22, west: -170, east: 170, platform: true },
     // 用户决定（2026-11-16，D203）：中间线也作折返线，川沙出段去机场方向的车先到这里换端（比广兰路近两站）。
-    { id: 'CXZ', name: '创新中路中间线', station: 24, west: -170, east: 170, localEntryShunt: true, turnback: true },
+    { id: 'CXZ', name: '创新中路中间线', station: 24, west: -170, east: 170, localEntryShunt: true },
   ] as LoopDef[],
   /** single crossovers (渡线) '/' '\'; 'X' a scissors (交叉渡线: both diagonals on one centre, crossing) */
   crossovers: [
@@ -471,15 +471,13 @@ export const OPERATIONS = {
   platformTurnClear: { GLL: 60 } as Record<string, number>,
   /** Direct passenger retirement boundaries, from the depot portal topology.
    * A daily circulation chooses homes within the yards' balanced quotas. */
-  // 用户决定（2026-11-08）：出库方向就是运行方向，远东大道、龙阳路正常运营时段不在站台换端出入库
-  // （川沙去机场方向的车先到广兰路折返，龙阳路的先到科技馆折返；回库同理先折返再顺向进库）。
-  // 用户决定（2026-11-16，D203）：川沙这边改为先到创新中路中间线换端，排不下再去广兰路；回远东大道这段同样空车。
-  // 凌晨出车、夜间收车可以换端但尽量少用。淞虹路（北翟路）西行出库、东行回库只能在站台换端，照旧。
-  // 【假设】凌晨出车 = 06:00 前出段，夜间收车 = 21:30 后进段。
-  portalReversal: { stations: ['YDD', 'LYL'], pullOutBefore: '06:00', pullInFrom: '21:30' },
-  // 用户决定（2026-11-08）：川沙车往返广兰路就位（广兰路始发、经广兰路换端）这段一律不载客，
-  // 不是一条载客交路；D166「营业后不空放」在这一段不适用。界面不显示「回送」。
-  emptyLegs: [['YDD', 'GLL']] as [string, string][],
+  // 用户决定（2026-12-05，D268）：出入段只走出入段线自然接入正线的方向，任何时段都不在站台换端，
+  // 也不先越站到别处换端再回来（取代 2026-11-08「出库方向就是运行方向」、D203）：北翟路只向东出段、只收西行到淞虹路的车，
+  // 龙阳路、川沙只向西出段、只收东行到龙阳路 / 远东大道的车；终点站（蟠祥路、浦东机场）的折返照常。
+  naturalDepotMoves: true,
+  // 用户决定（2026-12-05，D268）：同一车场的出段和回段不在同一时段交叉进行（边出边回）。
+  // 【假设】「同一时段」= 两类走行的占线窗口相距不到 20 min；依据：12/2 实拍川沙早上出段 06:39–07:47、回段 10:14 起，两段相隔 2 h 以上。
+  depotMoveGapS: 1200,
   // 用户决定（2026-11-08）：出库的车早高峰结束（官方 10:00）前不回库，车场间调车放到早高峰后或夜间，
   // 不在同一车场一进一出。
   noDepotReturnBefore: '10:00',
@@ -537,7 +535,6 @@ export const OPERATIONS = {
   // User-confirmed separate normal entry/exit; a reverse exit still shares
   // the actual entry path. Other yards retain their existing slot model.
   depotLeadConflictScope: { CSD: 'path' } as const,
-  serialReversingEntries: ['BZL', 'LYD', 'CSD'],
   /** Fixed seconds allowance over the minimum ATO run per stopping section (s). */
   // 用户决定（2026-10-23）：停站区间统一固定富余秒数（当时22.5 s，与原最短走行合成实测/官方区间时分）。
   // D173：软起步、软停车让最短 ATO 走行每区间平均多 3.8 s（2.6～4.1 s），富余相应减为 18.7 s，图上区间时分不变。

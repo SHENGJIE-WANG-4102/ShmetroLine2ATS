@@ -174,14 +174,10 @@ export function exitStation(topo: Topology, depot: number, dir: TrackDir): numbe
 export function entryStation(topo: Topology, depot: number, dir: TrackDir): number {
   return topo.depots[depot].portals.entry[dir].station;
 }
-/** May a depot move change ends on the junction station's platform (OPERATIONS.portalReversal)?
- * 'yes': no reversal needed or the station allows it; 'fallback': only when a turn beyond does
- * not fit (early pull-out / night pull-in); 'no': turn at the next turnback beyond instead. */
-export function portalReversal(topo: Topology, depot: number, kind: 'exit' | 'entry', dir: TrackDir, at: number): 'yes' | 'fallback' | 'no' {
-  const portal = topo.depots[depot].portals[kind][dir], rule = OPERATIONS.portalReversal;
-  if (!portal.reverse || !rule?.stations.includes(STATIONS[portal.station].id)) return 'yes';
-  const clock = parseTime(kind === 'exit' ? rule.pullOutBefore : rule.pullInFrom);
-  return (kind === 'exit' ? at < clock : at >= clock) ? 'fallback' : 'no';
+/** May a depot move use this portal (OPERATIONS.naturalDepotMoves)? A portal that changes ends on the
+ * junction platform is never used where the line runs its depot moves the way the leads face. */
+export function portalUsable(topo: Topology, depot: number, kind: 'exit' | 'entry', dir: TrackDir): boolean {
+  return !OPERATIONS.naturalDepotMoves || !topo.depots[depot].portals[kind][dir].reverse;
 }
 /** time a depot exit that changes ends on its junction platform stands there, arrival to departure (s):
  * the driver change and the system switch, passengers boarding meanwhile (runtime: 10 s to the
@@ -1323,7 +1319,7 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
         // Some fixed services originate at a line end. A real depot exit can
         // carry to that terminal and turn there; it is part of the draft, not
         // a later empty positioning movement.
-        const depot=depotIndex(topo,run.depotFrom), origin=depot>=0?exitStation(topo,depot,back):-1;
+        const depot=depotIndex(topo,run.depotFrom), origin=depot>=0&&portalUsable(topo,depot,'exit',back)?exitStation(topo,depot,back):-1;
         if(origin>=0 && ahead(back,origin,from) && turnbackAt(topo,from,back)){
           const latest=departure-minTurn(from)-10;
           let start=latest-buildStops(ctx,back,origin,from,0,true,factor).at(-1)!.arr;

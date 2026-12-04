@@ -21,7 +21,7 @@ import { arbitrateResources } from '../src/sim/resourceArbitration';
 import { DOOR_CLOSE_S, PLANNED_CLOSE_BUDGET } from '../src/sim/calibration';
 import { doorMotionTick } from '../src/sim/psd';
 import { makeSim } from './helpers';
-import { reversedBerthPoint, safeWaitingPoint } from '../src/sim/topology';
+import { safeWaitingPoint } from '../src/sim/topology';
 import { fixtureTrain, fixtureTrains, fixtureTrainWhere } from './helpers/fixture-train';
 
 const make = () => new Sim({ dayType: 'weekday', dateLabel: 'core', startTime: 14400, seed: 7, noPossessions: true });
@@ -1322,23 +1322,20 @@ describe('standby trains (D45)', () => {
 });
 
 describe('shared depot admission',()=>{
-  // 用户决定（2026-11-08, OPERATIONS.portalReversal）：CSD's shared lead changes
-  // ends on the 远东大道 platform, so it starts no revenue run in service: only
-  // the pre-06:00 pull-outs, which run empty to the airport (D166). The
-  // admission contract below is that of a scheduled revenue origin (BZL's).
-  it('uses the CSD shared lead for no revenue pull-out, only the early empty ones',()=>{
+  // 用户决定（2026-12-05, OPERATIONS.naturalDepotMoves）：a yard exit leaves only in the direction its lead joins
+  // the line, so CSD's shared lead (which changes ends on the 远东大道 platform) starts no run at all.
+  // The admission contract below is that of a scheduled revenue origin (BZL's).
+  it('uses the CSD shared lead for no pull-out at all',()=>{
     const sim=make();const depot=sim.topo.depots.find(d=>d.key==='CSD')!;
-    const shared=sim.plan.blocks.filter(b=>b.start.kind==='depot'&&b.start.depot===depot.id)
-      .map(b=>({b,trip:sim.plan.trips[b.trips[0]]}))
-      .filter(({trip})=>depot.transferPaths[depot.portals.exit[trip.dir].path].flow==='shared');
-    expect(depot.portals.exit.DN.reverse&&OPERATIONS.portalReversal?.stations.includes('YDD')).toBe(true);
+    const shared=(['DN','UP'] as const).filter(dir=>depot.transferPaths[depot.portals.exit[dir].path].flow==='shared');
     expect(shared.length).toBeGreaterThan(0);
-    for(const {b,trip} of shared){
-      expect(trip.revenue).toBe(false);
-      if(b.start.kind==='depot')expect(b.start.time).toBeLessThan(parseTime(OPERATIONS.portalReversal!.pullOutBefore));
-    }
+    for(const dir of shared)expect(depot.portals.exit[dir].reverse).toBe(true);
+    const used=sim.plan.blocks.filter(b=>b.start.kind==='depot'&&b.start.depot===depot.id)
+      .map(b=>sim.plan.trips[b.trips[0]].dir);
+    expect(used.length).toBeGreaterThan(0);
+    for(const dir of used)expect(shared).not.toContain(dir);
   });
-  it.each(['BZL'])('starts from %s only at source time and waits on its safe platform for the ordinary exit window',key=>{
+  it.each(['BZL'])('is requested from %s at source time and leaves the yard once admitted at the ordinary exit window',key=>{
     const sim=make();const depot=sim.topo.depots.find(d=>d.key===key)!;
     // D72's first CSD movement may use its dedicated UP exit or be an
     // empty positioning trip. Select the shared lead's scheduled origin,
@@ -1346,7 +1343,7 @@ describe('shared depot admission',()=>{
     const block=sim.plan.blocks.find(b=>{
       if(b.start.kind!=='depot'||b.start.depot!==depot.id)return false;
       const trip=sim.plan.trips[b.trips[0]],tasks=blockTasks(sim.topo,sim.plan,b),first=tasks[0];
-      return trip.kind==='ins'&&depot.transferPaths[depot.portals.exit[trip.dir].path].flow==='shared'
+      return trip.kind==='ins'&&trip.revenue&&depot.transferPaths[depot.portals.exit[trip.dir].path].flow==='shared'
         &&first?.k==='stop'&&tasks.some(t=>t.k==='stop'&&t.station===first.station&&t.dep!==null&&(t.arr===null||t.arr===t.dep));
     })!;
     expect(block).toBeDefined();
@@ -1363,6 +1360,10 @@ describe('shared depot admission',()=>{
     expect(arbitrateResources(sim).decisions.has(-(block.id+1))).toBe(false);spawnDue(sim);
     expect(block.train).toBeUndefined();expect(sim.trainList).toHaveLength(initial);expect(sim.depotStock[depot.id]).toBe(stock);
     sim.t=block.start.time;
+    // the car is requested at source time and waits on its safe platform until the ordinary exit window opens
+    const requested=arbitrateResources(sim).decisions.get(-(block.id+1))!;
+    expect(requested.request.readyAt).toBeGreaterThanOrEqual(sim.t);
+    sim.t=requested.request.readyAt;
     const admission=arbitrateResources(sim).decisions.get(-(block.id+1))!;
     expect(admission).toMatchObject({admitted:true,blocker:-1});
     expect(admission.option.phases).toHaveLength(2);
@@ -1381,38 +1382,6 @@ describe('shared depot admission',()=>{
     const train=sim.trains.get(block.train!)!;
     expect(train.body.every(body=>sim.topo.links[body.link].track==='DEP')).toBe(true);
 
-    // Derive the completed cab-change pose from that actual arrival path;
-    // do not invent an unrelated platform or shorten the consist.
-    const phase=admission.option.phases[1];
-    const incoming=phase.path.map(step=>({link:step.link,dir:(step.to>step.from?1:-1) as 1|-1}));
-    const point=reversedBerthPoint(sim.topo,first.berth,train.len,incoming)!;
-    expect(point).toBeDefined();
-    expect(point.link).toBe(sim.topo.berths[first.berth].link);
-    train.tasks=structuredClone(tasks.slice(index));
-    const departure=train.tasks[0];if(departure.k!=='stop')throw new Error('expected origin stop');
-    departure.berth=sim.topo.berths.find(b=>b.platform===sim.topo.berths[first.berth].platform&&b.dir===point.dir)!.id;
-    Object.assign(train,{...point,hist:[{link:point.link,dir:point.dir}],phase:'dwell',v:0,a:0,
-      stopBerth:departure.berth,stopArrived:true,dwellUntil:origin.dep,doorsOpen:false,doorsAwait:false,maSigs:[]});
-    computeBody(sim,train);indexBodies(sim);computeOccupancy(sim);
-    expect(train.body.every(body=>sim.topo.links[body.link].platform===sim.topo.berths[first.berth].platform)).toBe(true);
-    const next=train.tasks[1];if(next.k!=='stop')throw new Error('expected ordinary next stop');
-    const scan=scanAhead(sim,train,next.berth);train.nextSignal=scan.nextSignal;train.nextSignalDist=scan.nextSignalDist;
-    const ready=arsReadyAt(train);expect(sim.t).toBeLessThan(ready);
-    sim.t=ready-.1;
-    const waiting=arbitrateResources(sim),outgoing=waiting.decisions.get(train.id)!;
-    expect(outgoing).toMatchObject({admitted:false,code:'REGULATION'});
-    expect(outgoing.request.safeHere).toBe(true);
-    expect(outgoing.request.readyAt).toBe(ready);
-    expect([...waiting.claims.values()].some(claim=>claim.request.id===train.id)).toBe(false);
-    expect(safeWaitingPoint(sim.topo,{...point,incoming:train.hist},train.len,
-      {afterTurn:true,destination:next.berth,path:outgoing.option.phases.flatMap(p=>p.path)})).toBe(true);
-    const exitRoute=sim.routeTable.next.get(next.berth)![train.nextSignal];
-    runARS(sim,true);
-    expect(sim.sig[train.nextSignal].route).not.toBe(exitRoute);
-    expect(train.v).toBe(0);
-    sim.t=ready;
-    expect(arbitrateResources(sim).decisions.get(train.id)?.admitted).toBe(true);
-    expect(sim.depotStock[depot.id]).toBe(stock-1);expect(sim.trainList).toHaveLength(initial+1);
   });
 });
 

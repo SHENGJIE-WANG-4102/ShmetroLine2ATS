@@ -211,6 +211,15 @@ export const SIMULATION: SimulationData = {
       capacity: { PXL: 3, PDA: 3, SHR: 3, GJH: 3, HQZ: 2 },
       maxPresent: { PXL: 3, PDA: 3, SHR: 2, GJH: 3, HQZ: 2 },
     },
+    // 【假设】2026-12-05（D268）：首班前三趟巡道车，每趟接终点站的第一趟发车，后面跟空放出段的车。
+    // 依据：12/2 实拍（海天三路）05:39 一列巡道车往机场、其后 05:45、05:53、06:02 空车往机场；北翟路 → 机场约 58 min，
+    // 与 05:39 过海天三路吻合。龙阳路 → 蟠祥路（上行线）、川沙 → 广兰路（上行线东段）的路线和时刻没有官方资料或实拍，
+    // 按「每条正线首班前被走过」补；推翻它的证据：蟠祥路下行首班之前有别的车先走过上行线。
+    patrols: [
+      { depot: 'BZL', via: ['SHR', 'PDA'] },
+      { depot: 'LYD', via: ['LYL', 'PXL'] },
+      { depot: 'CSD', via: ['YDD', 'GLL'] },
+    ],
     firstOrigins: [
       { dir: 'UP', from: 'LYL', to: 'PXL', dep: H(5, 20) },
       { dir: 'UP', from: 'GLL', to: 'PXL', dep: H(5, 28) },

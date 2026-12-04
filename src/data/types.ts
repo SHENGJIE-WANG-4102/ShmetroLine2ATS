@@ -298,14 +298,13 @@ export interface CoreLineData {
     terminalClearS?: number;
     /** Change of ends on a platform turnback track (s), by station ID; absent = 40. */
     platformChangeEndsS?: Record<string, number>;
-    /** Platform change of ends on a depot move (a reverse portal) at these junction stations is not
-     * used in normal service; a move that needs one turns at the nearest turnback beyond instead.
-     * Early pull-outs (before `pullOutBefore`) and night pull-ins (from `pullInFrom`) may still
-     * reverse there when that turn does not fit. Stations not listed reverse as before. */
-    portalReversal?: { stations: string[]; pullOutBefore: string; pullInFrom: string };
-    /** Depot moves lying wholly between these two stations run without passengers at any hour
-     * (they only bring a car to its first service), overriding the carry-after-opening rule. */
-    emptyLegs?: [string, string][];
+    /** Depot moves run the way the leads face: a portal that changes ends on its junction platform is
+     * never used, and a car taken out of a depot turns only at a line end (never at an intermediate
+     * station, never beyond its first stop and back). Absent: reverse portals are used as built. */
+    naturalDepotMoves?: boolean;
+    /** A depot's exits and returns do not run at the same time (边出边回): the windows of the two kinds on one
+     * depot keep at least this apart (s). Absent: they may overlap as the leads allow. */
+    depotMoveGapS?: number;
     /** No car enters a depot before this clock (end of the morning peak): cars that pulled out keep
      * working through the peak; balancing moves wait for the day or the night. */
     noDepotReturnBefore?: string;

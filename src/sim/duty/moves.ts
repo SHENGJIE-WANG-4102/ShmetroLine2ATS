@@ -17,12 +17,12 @@ import {
   dwellFactorAt, entryStation, exitStation, frontTurnClear, inboundWindow, inOuterAlternation, reversingEntry, PORTAL_APPROACH,
   minTurn, outboundWindow, overnightPlaces, storageArrivalBerth, terminalCapacity, terminalOverflows,
   tailOrderClear, turnbackAt, DepIndex, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CARRY_MOVES, OPENING, CORE_W, CORE_E,
-  TEMPLATES, periodAt, openingAnchors, DEPOT_ENTRY_CLEAR, depotMoves, terminalOccupancy, portalReversal, INTERMEDIATE_WAIT,
+  TEMPLATES, periodAt, openingAnchors, DEPOT_ENTRY_CLEAR, depotMoves, terminalOccupancy, portalUsable, INTERMEDIATE_WAIT,
   noDepotReturnBefore, lineEndStand as lineEndStandAt, leadMoveConflict, type LeadMove, depotIndex, platformBerth,
 } from '../timetable';
 import { berthRoundTripReachable, buildRouteTable, type RouteTable } from '../routeTable';
 import { OPERATIONS, STATIONS } from '../../data/current';
-import { ahead, between, lineEnd as terminus, sharedTransferLink } from '../topology';
+import { ahead, lineEnd as terminus, sharedTransferLink } from '../topology';
 import { stationPath } from '../topologyOrder';
 import type { PoolCar, PoolDemand } from './pool';
 
@@ -136,7 +136,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   const lastService: number[] = [];
   // (of the service trains: a yard run or positioning run is no service a later move may follow)
   const POSITIONING = new Set(['ins', 'wd', 'empty', 'adj']);
-  for (const t of services) if (t.revenue && !POSITIONING.has(t.kind)) for (const p of t.stops.slice(0, -1)) if (p.stop)
+  for (const t of services) if (t.revenue && !POSITIONING.has(t.kind) && t.kind !== 'extra') for (const p of t.stops.slice(0, -1)) if (p.stop)
     lastService[slot(p.st, t.dir)] = Math.max(lastService[slot(p.st, t.dir)] ?? -Infinity, p.dep);
   const addMove = (dir: TrackDir, from: number, to: number, stops: PlanStop[], revenue: boolean): GenTrip => {
     const move = addTo(trips, dir, revenue ? (from === to ? 'adj' : 'ins') : 'empty', from, to, stops, revenue);
@@ -240,31 +240,11 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     const carrying = carryingStops(copy, dir, openers);
     return { stops: copy, carrying };
   };
-  /** a move wholly within one of OPERATIONS.emptyLegs never carries (D166 does not apply there) */
-  const emptyLegs = (OPERATIONS.emptyLegs ?? []).map(([a, b]) => [STATIONS.findIndex(s => s.id === a), STATIONS.findIndex(s => s.id === b)])
-    .filter(([a, b]) => a >= 0 && b >= 0);
-  const emptyLeg = (from: number, to: number) => emptyLegs.some(([a, b]) => between(from, a, b) && between(to, a, b));
-  /** 用户决定（2026-11-16，D203）：a move starting inside an empty leg calls nowhere until its last
-   * station there (创新中路 → 远东大道 empty, calling from 远东大道 on) */
-  const emptyStart = (stops: PlanStop[]) => {
-    const span = emptyLegs.find(([a, b]) => between(stops[0].st, a, b));
-    if (!span) return;
-    let last = 0;
-    while (last + 1 < stops.length - 1 && between(stops[last + 1].st, span[0], span[1])) last++;
-    for (let i = 0; i < last; i++) stops[i].stop = false;
-  };
   /** carrying when it can board anybody; empty only while every station on
    * it is still closed (D166). */
   const buildMove = (dir: TrackDir, from: number, to: number, start: number) => {
-    // it keeps a service train's times (the outer stream's slot) but calls nowhere
-    if (emptyLeg(from, to)) {
-      const stops = buildStops(ctx, dir, from, to, start, true, factor);
-      stops.forEach((p, i) => { if (i < stops.length - 1) p.stop = false; });
-      return { stops, revenue: false };
-    }
     if (!CARRY_MOVES) return { stops: buildStops(ctx, dir, from, to, start, false, 1), revenue: false };
     const built = buildStops(ctx, dir, from, to, start, true, factor);
-    emptyStart(built);
     const carrying = opened(built, dir);
     if (carrying.carrying) {
       // 【假设】D178: past the last service of its direction a move boards nobody
@@ -294,10 +274,14 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** a move from→to may run there as far as the core goes: a supply move may run through the
    * core interior only while `viaCore`; it depends on the two ends alone, not on the time */
   const coreOpen = (from: number, to: number) => viaCore || !stationPath(from, to).some(st => ahead('DN', CORE_W, st) && ahead('DN', st, CORE_E));
-  const outerQuiet = (stops: PlanStop[]) => (emptyLeg(stops[0].st, stops.at(-1)!.st) || !stops.some(p => outer(p) && inOuterAlternation(periods, p.dep))
+  const outerQuiet = (stops: PlanStop[]) => (!stops.some(p => outer(p) && inOuterAlternation(periods, p.dep))
       || stops.slice(0, -1).every(p => !outer(p) || p.stop && !p.noBoard))
     && T('core', coreOpen(stops[0].st, stops.at(-1)!.st));
   let viaCore = true;
+  /** OPERATIONS.depotMoveGapS: a depot's exits and returns do not run at the same time (边出边回): the windows of
+   * the two kinds keep this apart */
+  const depotGap = OPERATIONS.depotMoveGapS ?? 0;
+  const apart = (a: number, b: number, c: number, d: number) => b + depotGap <= c || d + depotGap <= a;
   const exitClear = (depot: number, dir: TrackDir, stops: PlanStop[]) => {
     const [start, clear] = outboundWindow(ctx, depot, { dir, stops });
     const lead = depotLeadLink(topo, depot, false, dir);
@@ -310,6 +294,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   };
   const entryClear = (depot: number, dir: TrackDir, to: number, stops: PlanStop[]) => {
     const [from, until] = inboundWindow(topo, depot, { dir, to, stops });
+    if (depotGap > 0 && !outbound.every(m => m.depot !== depot || apart(from, until, m.from, m.to))) return false;
     const lead = depotLeadLink(topo, depot, true, dir);
     if (!leadRoom(entryStation(topo, depot, dir), { move: { depot, link: lead, window: [from, until], entry: { dir, station: to, arr: stops.at(-1)!.arr } } })) return false;
     // D250: returns that change ends on the junction platform go one at a time, approach to lead
@@ -458,8 +443,20 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** the way from→to runs without changing ends; undefined when it cannot (another branch of a Y line) */
   const toward = (from: number, to: number): TrackDir | undefined => ahead('DN', from, to) ? 'DN' : ahead('UP', from, to) ? 'UP' : undefined;
   const depotDir = (st: number, depot: number): TrackDir => topo.stations[st].chain < topo.depots[depot].junctionChain ? 'DN' : 'UP';
+  /** try `fn` with car `id`'s held entry out of the ledger: the window kept ahead for its own return must not
+   * block the turn or run it is being tried for; the hold is put back unless `fn` succeeds */
+  const withoutHold = <R>(id: number, fn: () => R): R => {
+    const i = inbound.findIndex(m => m.car === id);
+    if (i < 0) return fn();
+    const held = inbound[i];
+    dropInbound(i);
+    const result = fn();
+    if (!result) addInbound(held);
+    return result;
+  };
   /** run spare `car` from its station to `want`'s origin */
-  const position = (car: Car, want: Want): GenTrip | undefined => {
+  const position = (car: Car, want: Want): GenTrip | undefined => withoutHold(car.trip.id, () => positionFrom(car, want));
+  const positionFrom = (car: Car, want: Want): GenTrip | undefined => {
     const X = car.station, P = want.station, a = car.trip, d = want.trip;
     if (X === P) return undefined;
     const dir = toward(X, P);
@@ -469,7 +466,6 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     const earliest = arr(a) + (turnX ? minTurn(X) : throughMin(X, a.dir, arr(a)));
     const latest = dep(d) - (turnP ? minTurn(P) : throughMin(P, d.dir, dep(d)));
     if (!T('held', releasable(a.id))) return undefined;
-    const held = inbound.find(m => m.car === a.id);
     // a car running on is the same train: `a` itself goes on to P
     const runOn = !turnX && foldable(a, opts.runOn?.extend, arr(a)) ? extension(a, P) : undefined;
     if (runOn) {
@@ -479,7 +475,6 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
         if (turnP) reserve(P, reach, dep(d));
         extend(a, P, runOn);
         link(a, d);
-        if (held) dropInbound(inbound.indexOf(held));
         return a;
       }
     }
@@ -502,7 +497,6 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     const trip = folded ? d : addMove(dir, X, P, move.stops, move.revenue);
     link(a, trip);
     if (!folded) link(trip, d);
-    if (held) dropInbound(inbound.indexOf(held));
     return trip;
   };
   /** the yard's lowest stock from `t` on with `delta` more at `t` (exits
@@ -673,46 +667,6 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
       stops => fits(stops) && (!turnX || T('placeX', reserve(X, arr(a), stops[0].dep, false))) && T('safeX', safe(a, asTrip(dir, X, to, stops)))
         && (!turnX || T('frontX', frontTurnClear(ctx, live(), a, stops[0].dep, new Set([a.id])))), true);
   };
-  /** stations beyond `st` running `dir` where a train arriving `dir` can turn back, nearest first
-   * (用户决定 2026-11-16，D203：近的排不下再试远的) */
-  const turnsBeyond = (st: number, dir: TrackDir): number[] => {
-    const all = STATIONS.map((_, k) => k).filter(k => ahead(dir, st, k) && !!turnbackAt(topo, k, dir, true))
-      .sort((a, b) => Math.abs(topo.stations[a].chain - topo.stations[st].chain) - Math.abs(topo.stations[b].chain - topo.stations[st].chain));
-    // middle tracks beside the platforms first, then the nearest ordinary turnback only
-    const k = all.findIndex(x => !besideTurn(x, dir));
-    return k < 0 ? all : all.slice(0, k + 1);
-  };
-  /** K turns `dir` arrivals on a middle track beside its platforms (D203): no passengers there */
-  const besideTurn = (K: number, dir: TrackDir) => { const tb = turnbackAt(topo, K, dir, true); return tb?.kind === 'rear' && !!topo.berths[tb.berths[0]].beside; };
-  /** 用户决定（2026-11-08）：出库方向就是运行方向。A car for `want` leaves its yard the way the portal
-   * faces without changing ends, runs on to the next turnback (川沙 → 创新中路, else 广兰路, D203), turns
-   * there and runs back to P (OPERATIONS.portalReversal). */
-  const feedViaTurn = (yard: Yard, want: Want): boolean => {
-    const depot = yard.depot, P = want.station, d = want.trip;
-    for (const dir1 of ['UP', 'DN'] as TrackDir[]) {
-      if (topo.depots[depot].portals.exit[dir1].reverse) continue;
-      const from = exitStation(topo, depot, dir1), dir2 = opposite(dir1);
-      for (const K of turnsBeyond(from, dir1)) {
-      if (K === P || !ahead(dir2, K, P)) continue;
-      const back = fitInto(dir2, K, P, d, () => true);
-      if (!back) { if (dutyDebugOn()) dutyDebug.push(`via-turn ${STATIONS[P].id} ${d.dir} ${fmt(dep(d))} back ${STATIONS[K].id}→${STATIONS[P].id} failed`); continue; }
-      const second = asTrip(dir2, K, P, back.stops), leave = back.stops[0].dep;
-      const out = fitBefore(dir1, from, K, Math.max(OPENING.dayStart, notBefore), leave - minTurn(K), undefined, stops => T('waitK', leave - stops.at(-1)!.arr <= waitLimit(K, true, stops.at(-1)!.arr)) && T('safeK', safe(asTrip(dir1, from, K, stops), second))
-        && exitFits(yard, dir1, stops)
-        && T('placeK', reserve(K, stops.at(-1)!.arr, leave, false))
-        && T('frontK', frontTurnClear(ctx, live(), { dir: dir1, to: K, stops }, leave, new Set())), true);
-      if (!out) { if (dutyDebugOn()) dutyDebug.push(`via-turn ${STATIONS[P].id} ${d.dir} ${fmt(dep(d))} out →${STATIONS[K].id} by ${fmt(leave - minTurn(K))} failed`); continue; }
-      if (besideTurn(K, dir1) && (out.revenue || back.stops[0].stop)) continue;
-      reserve(K, out.stops.at(-1)!.arr, leave);
-      if (dir2 !== d.dir) reserve(P, back.stops.at(-1)!.arr, dep(d));
-      const first = addMove(dir1, from, K, out.stops, out.revenue), then = addMove(dir2, K, P, back.stops, back.revenue);
-      link(first, then); link(then, d);
-      leaveYard(yard, first);
-      return true;
-      }
-    }
-    return false;
-  };
   /** a yard exit for `want`: straight from the portal, or a fitted move */
   const feed = (yard: Yard, want: Want): boolean => {
     const P = want.station, d = want.trip;
@@ -744,10 +698,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     }
     const depot = yard.depot;
     if (exitStation(topo, depot, d.dir) === P) {
-      // a platform change of ends here is not used in service (OPERATIONS.portalReversal)
-      const rule = portalReversal(topo, depot, 'exit', d.dir, depotStartTime(ctx, depot, d));
-      if (rule !== 'yes' && feedViaTurn(yard, want)) return true;
-      if (rule === 'no') return false;
+      if (!portalUsable(topo, depot, 'exit', d.dir)) return false;
       const stops = d.stops;
       if (!exitClear(depot, d.dir, stops)) {
         if (dutyDebugOn()) { const [st, cl] = outboundWindow(ctx, depot, { dir: d.dir, stops });
@@ -764,10 +715,9 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     // (the car leaves the yard toward P: away from the junction)
     const from = exitStation(topo, depot, dir);
     if (!ahead(dir, from, P)) return false;
-    // its exit changes ends on the junction platform: turn beyond instead (OPERATIONS.portalReversal)
-    if (topo.depots[depot].portals.exit[dir].reverse && portalReversal(topo, depot, 'exit', dir, dep(d)) !== 'yes' && feedViaTurn(yard, want)) return true;
-    const move = fitInto(dir, from, P, d, stops => exitFits(yard, dir, stops)
-      && T('reverse', portalReversal(topo, depot, 'exit', dir, depotStartTime(ctx, depot, { dir, stops })) !== 'no'));
+    // OPERATIONS.naturalDepotMoves: the car leaves the way the lead faces and turns only at a line end
+    if (!portalUsable(topo, depot, 'exit', dir) || OPERATIONS.naturalDepotMoves && dir !== d.dir && !lineEnd(P)) return false;
+    const move = fitInto(dir, from, P, d, stops => exitFits(yard, dir, stops));
     if (!move) return false;
     if (dir !== d.dir) reserve(P, move.stops.at(-1)!.arr, dep(d));
     const folded = dir === d.dir && foldable(d, opts.runOn?.prefix, move.stops[0].dep);
@@ -835,10 +785,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     const depot = yard.depot;
     if (entryStation(topo, depot, a.dir) === X) {
       if (!T('peakHome', arr(a) >= homeFrom())) return false;
-      // entering here would change ends on the platform: turn beyond instead (OPERATIONS.portalReversal)
-      const rule = portalReversal(topo, depot, 'entry', a.dir, arr(a));
-      if (rule !== 'yes' && homeViaTurn(car, yard)) return true;
-      if (rule === 'no') return false;
+      if (!portalUsable(topo, depot, 'entry', a.dir)) return false;
       if (dutyDebugOn() && trace && !entryClear(depot, a.dir, X, a.stops)) { const [f, u] = inboundWindow(topo, depot, a);
         dutyDebug.push(`  d-entry ${STATIONS[X].id} ${fmt(f)}-${fmt(u)} vs ${outbound.filter(m => m.depot === depot && !(m.to <= f || m.from >= u)).map(m => fmt(m.from) + '-' + fmt(m.to) + m.dir).join(' ')}`); }
       if (!T('d-entry', entryClear(depot, a.dir, X, a.stops)) || !T('d-full', canTake(depot, arr(a) + DEPOT_ENTRY_CLEAR))) return false;
@@ -850,11 +797,10 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     const en = entryStation(topo, depot, dir);
     // (the entry must lie ahead: on a branched line a station off that way is not merely behind)
     if (en === X || !ahead(dir, X, en)) return false;
-    if (topo.depots[depot].portals.entry[dir].reverse && portalReversal(topo, depot, 'entry', dir, arr(a)) !== 'yes' && homeViaTurn(car, yard)) return true;
+    if (!portalUsable(topo, depot, 'entry', dir)) return false;
     // 回库延伸: the car's last trip runs on to the entry, in its own direction (no move of its own)
     const runOn = a.dir === dir && foldable(a, opts.runOn?.extend, arr(a)) ? extension(a, en) : undefined;
-    if (runOn && T('peakHome', runOn.at(-1)!.arr >= homeFrom()) && entryFits(depot, dir, en, runOn)
-      && T('reverse', portalReversal(topo, depot, 'entry', dir, runOn.at(-1)!.arr) !== 'no')) {
+    if (runOn && T('peakHome', runOn.at(-1)!.arr >= homeFrom()) && entryFits(depot, dir, en, runOn)) {
       if (dry) return true;
       extend(a, en, runOn);
       enterYard(depot, a);
@@ -863,8 +809,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     // (no entry before the end of the morning peak: a turning car stands on until then)
     const probe = moveStops(dir, X, en, 0), run = probe ? probe.stops.at(-1)!.arr - probe.stops[0].dep : 0;
     const move = fitOutOf(a, X, dir, en, homeFrom() - run, turnX => arr(a) + waitLimit(X, turnX, arr(a), a),
-      stops => T('peakHome', stops.at(-1)!.arr >= homeFrom()) && entryFits(depot, dir, en, stops)
-        && T('reverse', portalReversal(topo, depot, 'entry', dir, stops.at(-1)!.arr) !== 'no'));
+      stops => T('peakHome', stops.at(-1)!.arr >= homeFrom()) && entryFits(depot, dir, en, stops));
     if (!move) return false;
     if (dry) return true;
     if (a.dir !== dir) reserve(X, arr(a), move.stops[0].dep);
@@ -873,52 +818,6 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     link(a, trip);
     enterYard(depot, trip);
     return true;
-  };
-
-  /** 用户决定（2026-11-08）：a car for a yard whose entry from its side changes ends on the junction
-   * platform runs past it to the next turnback (远东大道 → 广兰路), turns and enters running the way the
-   * portal faces (OPERATIONS.portalReversal). */
-  const homeViaTurn = (car: Car, yard: Yard): boolean => {
-    const depot = yard.depot, X = car.station, a = car.trip;
-    for (const dirE of ['UP', 'DN'] as TrackDir[]) {
-      if (topo.depots[depot].portals.entry[dirE].reverse) continue;
-      const en = entryStation(topo, depot, dirE), dirO = opposite(dirE);
-      if (X !== en && !ahead(dirO, X, en)) continue;
-      for (const K of turnsBeyond(en, dirO)) {
-      // a car with no more work may stand on at a line end until a path home opens (its track reserved)
-      const latestOut = (turnX: boolean) => arr(a) + Math.max(waitLimit(X, turnX, arr(a), a), turnX && lineEnd(X) ? MAX_LAYOVER : 0);
-      // D203: a middle track beside the platforms takes empty cars only. A car from beyond the entry
-      // sets down there first and runs on empty (an empty leg, OPERATIONS.emptyLegs).
-      const beside = besideTurn(K, dirO);
-      const lead = beside && X !== en ? fitOutOf(a, X, dirO, en, -Infinity, latestOut, () => true) : undefined;
-      if (beside && X !== en && !lead) { if (dutyDebugOn()) dutyDebug.push(`home-via ${STATIONS[X].id} ${fmt(arr(a))} out →${STATIONS[en].id} failed`); continue; }
-      const leadTrip = lead && asTrip(dirO, X, en, lead.stops), leadArr = lead ? lead.stops.at(-1)!.arr : 0;
-      const out = lead
-        ? fitAfter(dirO, en, K, leadArr + throughMin(en, dirO, leadArr), leadArr + waitLimit(en, false, leadArr), lead.stops,
-          stops => T('safeL', safe(leadTrip!, asTrip(dirO, en, K, stops))))
-        : fitOutOf(a, X, dirO, K, -Infinity, latestOut, () => true);
-      if (!out || beside && out.revenue) { if (dutyDebugOn()) dutyDebug.push(`home-via ${STATIONS[X].id} ${fmt(arr(a))} out →${STATIONS[K].id} failed`); continue; }
-      const first = asTrip(dirO, lead ? en : X, K, out.stops), reach = out.stops.at(-1)!.arr;
-      const before = dutyDebugOn() && trace ? new Map(trace) : undefined;
-      const back = fitAfter(dirE, K, en, reach + minTurn(K), reach + waitLimit(K, true, reach), undefined,
-        stops => T('peakHome', stops.at(-1)!.arr >= homeFrom()) && T('safeK', safe(first, asTrip(dirE, K, en, stops)))
-          && T('placeK', reserve(K, reach, stops[0].dep, false)) && T('frontK', frontTurnClear(ctx, live(), first, stops[0].dep, new Set()))
-          && entryFits(depot, dirE, en, stops), true);
-      if (!back) { if (dutyDebugOn()) dutyDebug.push(`home-via ${STATIONS[X].id} ${fmt(arr(a))} back ${STATIONS[K].id}@${fmt(reach)}→${STATIONS[en].id} failed ${before ? [...trace!].filter(([k, n]) => n !== (before.get(k) ?? 0)).map(([k, n]) => k + '=' + (n - (before.get(k) ?? 0))).join(' ') : ''}`); continue; }
-      if (dry) return true;
-      if (a.dir !== dirO) reserve(X, arr(a), out.stops[0].dep);
-      reserve(K, reach, back.stops[0].dep);
-      const t0 = lead && addMove(dirO, X, en, lead.stops, lead.revenue);
-      if (t0) t0.kind = lead!.revenue ? 'wd' : 'empty';
-      const t1 = addMove(dirO, lead ? en : X, K, out.stops, out.revenue), t2 = addMove(dirE, K, en, back.stops, back.revenue);
-      t1.kind = out.revenue ? 'wd' : 'empty'; t2.kind = back.revenue ? 'wd' : 'empty';
-      if (t0) { link(a, t0); link(t0, t1); } else link(a, t1);
-      link(t1, t2);
-      enterYard(depot, t2);
-      return true;
-      }
-    }
-    return false;
   };
 
   /** car `car` takes departure `want`: turning or running on at its own
@@ -968,7 +867,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     E, lineEnd, factor, arr, dep, live, services, leavingFrom, lineEndStand, throughMin, waitLimit, openers, index, slot, lastService, POSITIONING,
     addMove, startOf, endOf, link, places, standbyPlaces, reserve, hold, release, yards, asTrip, safe, moveStops, outerQuiet, exitClear, entryClear,
     exits, inbound, outbound, addExit, addInbound, dropInbound, fitBefore, fitAfter, toward, depotDir, position, lowest, canDraw, canTake,
-    feed, distanceTo, idleYard, dropHeld, releasable, homeBy, join, seedBase, unseed, clearAfter, leadMoves, stationedStandby, storedSpare,
+    feed, distanceTo, idleYard, dropHeld, withoutHold, releasable, homeBy, join, seedBase, unseed, clearAfter, leadMoves, stationedStandby, storedSpare,
     get redirecting() { return redirecting; }, set redirecting(v: typeof redirecting) { redirecting = v; },
     get viaCore() { return viaCore; }, set viaCore(v: boolean) { viaCore = v; },
     get early() { return early; }, set early(v: boolean) { early = v; },

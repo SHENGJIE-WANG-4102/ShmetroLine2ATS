@@ -262,7 +262,7 @@ const scenarios: ScenarioDef[] = [
     dayType: 'weekend', start: H(22, 30), duration: 100 * 60,
     fixedRuns: [
       { ...HQ_LATE_RUN, departures: [H(23, 4), H(23, 30), H(23, 45), H(24, 5)] },
-      { from: 'PDA', to: 'ZSG', departures: [H(22, 50), H(23, 10), H(23, 30)], board: ['PDA'], alight: ['LYL', 'SJD', 'RMG'], depotFrom: 'CSD', depotTo: 'BZL' },
+      { from: 'PDA', to: 'ZSG', departures: [H(22, 50), H(23, 10), H(23, 30)], board: ['PDA'], alight: ['LYL', 'SJD', 'RMG'], depotFrom: 'BZL', depotTo: 'BZL' },
     ],
     events: [
       {at:60,event:"hongqiao-railway-return-crowd"},

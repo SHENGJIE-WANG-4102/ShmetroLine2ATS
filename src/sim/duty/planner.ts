@@ -22,7 +22,7 @@ import type { PlanIssue, PlanContext, Period, GenTrip } from '../timetable';
 import {
   officialIntervalAt, officialPeriodAt, connectionSafe, depotIndex, depotStartTime, entryStation, frontTurnClear, hotStandbyPlaces,
   minTurn, overnightPlaces, standbyWindows, turnbackAt, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CORE_W, CORE_E, MAX_DIAGRAM_SHIFT_S, stationIndex,
-  TEMPLATES, periodAt, DEPOT_ENTRY_CLEAR, inboundWindow, outboundWindow, noDepotReturnBefore,
+  TEMPLATES, periodAt, DEPOT_ENTRY_CLEAR, inboundWindow, outboundWindow, noDepotReturnBefore, portalUsable,
 } from '../timetable';
 import { originStandAt } from '../calibration';
 import { OPERATIONS, STATIONS, LINE_INFO } from '../../data/current';
@@ -85,7 +85,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   const issues: PlanIssue[] = [];
   const mv = createMoves(ctx, trips, periods, { runOn: input.runOn && { ...input.runOn, locked } });
   const { lineEnd, arr, dep, live, services, leavingFrom, throughMin, waitLimit, index, slot, lastService, POSITIONING, startOf, endOf, link,
-    standbyPlaces, reserve, release, yards, safe, exits, inbound, outbound, addExit, addInbound, position, feed, distanceTo, dropHeld, releasable, homeBy } = mv;
+    standbyPlaces, reserve, release, yards, safe, exits, inbound, outbound, addExit, addInbound, position, feed, distanceTo, dropHeld, withoutHold, releasable, homeBy } = mv;
   /** the requested runs, before any duty joins or leaves one partway */
   const requestedEnd = new Map(services.map(t => [t.id, { to: t.to, at: arr(t) }]));
   // D252: the last planned call at each station. A return may cut a run only
@@ -330,8 +330,8 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   // A spare car standing at a yard's entry in its own direction goes in
   // there unless it is used elsewhere: hold its entry before exits are fitted.
   for (const car of spare) {
-    const depot = topo.depots.findIndex((_, d) => entryStation(topo, d, car.trip.dir) === car.station);
-    if (depot < 0) continue;
+    const depot = topo.depots.findIndex((_, d) => entryStation(topo, d, car.trip.dir) === car.station && portalUsable(topo, d, 'entry', car.trip.dir));
+    if (depot < 0 || OPERATIONS.naturalDepotMoves && arr(car.trip) < noDepotReturnBefore()) continue;
     const [from, to] = inboundWindow(topo, depot, car.trip);
     addInbound({ depot, dir: car.trip.dir, from, to, at: arr(car.trip) + DEPOT_ENTRY_CLEAR, st: car.trip.to, arr: arr(car.trip), trip: car.trip.id, car: car.trip.id });
   }
@@ -364,8 +364,8 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       d.from = k;
       d.stops = stops.slice(i).map(p => ({ ...p }));
       d.stops[0].arr = d.stops[0].dep;
-      const car = spare.find(c => c.station === k && c.trip.next === undefined && !endOf.has(c.trip.id) && releasable(c.trip.id) && connectAt(c.trip, d, k));
-      if (car) { link(car.trip, d); spare.splice(spare.indexOf(car), 1); dropHeld(car.trip.id); reindex(d, stops); return true; }
+      const car = spare.find(c => c.station === k && c.trip.next === undefined && !endOf.has(c.trip.id) && releasable(c.trip.id) && withoutHold(c.trip.id, () => connectAt(c.trip, d, k)));
+      if (car) { link(car.trip, d); spare.splice(spare.indexOf(car), 1); reindex(d, stops); return true; }
       const w: Want = { ...want, station: k, at: dep(d) };
       if (yards.slice().sort((a, b) => distanceTo(a, k) - distanceTo(b, k)).some(y => feed(y, w))) { reindex(d, stops); return true; }
     }

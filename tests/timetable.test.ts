@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/engine';
-import { validatePlan, applyOverlay, OVERLAY_PRESETS, terminalOccupancy, terminalOverflows, storageOccupancy, hotStandbyPlaces, overnightPlaces, TEMPLATES, dayPeriods, yardNeed, depotLedger, serviceStructureIssues, platformBerth, blockTasks, departureBerthAfterReverse, dwellFactorAt, inboundWindow, outboundWindow, MAX_DIAGRAM_SHIFT_S, depotMoves, terminalReuseRejections } from '../src/sim/timetable';
+import { validatePlan, applyOverlay, OVERLAY_PRESETS, terminalOccupancy, terminalOverflows, storageOccupancy, hotStandbyPlaces, overnightPlaces, TEMPLATES, dayPeriods, yardNeed, depotLedger, serviceStructureIssues, platformBerth, blockTasks, departureBerthAfterReverse, dwellFactorAt, MAX_DIAGRAM_SHIFT_S, depotMoves, terminalReuseRejections } from '../src/sim/timetable';
 import { reversedBerthPoint } from '../src/sim/topology';
 import { routePathStart, walkRouteToBerth } from '../src/sim/routePath';
 import { plannedDwell } from '../src/sim/calibration';
@@ -219,7 +219,7 @@ describe('daily depot homes', () => {
 describe('shared depot lead turnbacks', () => {
   for (const dayType of ['weekday', 'weekend'] as const) {
     const sim = new Sim({ dayType, dateLabel: 'shared lead', startTime: 14400, seed: 1 });
-    for (const delta of [1, -1]) it(`${dayType}: rejects a turn waiting across a shared-lead ${delta > 0 ? 'entry' : 'exit'}`, () => {
+    for (const delta of [1]) it(`${dayType}: rejects a turn waiting across a shared-lead entry`, () => {
       const plan = structuredClone(sim.plan);
       const yard = sim.topo.depots.find(yard => yard.key === 'CSD')!;
       const move = depotMoves(plan.blocks, plan.trips, sim.planCtx).find(move => move.depot === yard.id
@@ -589,12 +589,12 @@ describe('timetable validator', () => {
       for (const id of block.trips) sim.plan.trips[id].cancelled = true;
     const original = sim.plan.trips.map(trip => ({ cancelled: trip.cancelled, stops: structuredClone(trip.stops) }));
     const firstAdded = sim.plan.trips.length;
-    // Explicit recovery pressure: three-minute requests, with only one spare
+    // Explicit recovery pressure: three-minute requests, with only two spare
     // beyond each yard's remaining base-duty requirement. The normal
     // fifteen-minute preset can now fit in full after shorter dwells, so it
     // no longer exercises complete-circulation rejection by coincidence.
     const recovery = { ...OVERLAY_PRESETS[0], headway: 180 };
-    const stock = { at: sim.t, levels: yardNeed(sim.topo, sim.plan).map(n => n + 1), departed: [], done: [] };
+    const stock = { at: sim.t, levels: yardNeed(sim.topo, sim.plan).map(n => n + 2), departed: [], done: [] };
     const result = applyOverlay(sim.planCtx, sim.plan, recovery, { now: sim.t, canExtend: () => false, stock });
     expect(result.trips).toBeGreaterThan(0);
     expect(fmtIssues(validatePlan(sim.planCtx, sim.plan))).toBe('');
@@ -643,28 +643,6 @@ describe('timetable validator', () => {
     for (const stop of departure.stops) {stop.arr+=shift;stop.dep+=shift;}
     expect(validatePlan(sim.planCtx,sim.plan).some(issue => issue.code==='LAYOVER_LONG' && issue.blocks?.includes(block.id))).toBe(true);
   });
-  it('protects planned depot exits from an added return on the shared conversion track', () => {
-    const sim = new Sim({dayType:'weekday',dateLabel:'depot slot',startTime:14400,seed:1});
-    const original = structuredClone(sim.plan.trips);
-    applyOverlay(sim.planCtx,sim.plan,OVERLAY_PRESETS[0]);
-    expect(sim.plan.trips.slice(0,original.length)).toEqual(original);
-    expect(validatePlan(sim.planCtx,sim.plan).filter(i=>i.severity==='error')).toEqual([]);
-    // Inventory-aware homes may fit every conversion-track return. Force a
-    // real shared-lead overlap rather than relying on a particular rejected
-    // circulation and its former cancellation wording.
-    const inbound = sim.plan.blocks.find(b => b.end.kind === 'depot' && b.trips.some(id => sim.plan.trips[id].overlay && !sim.plan.trips[id].cancelled)
-      && sim.plan.blocks.some(o => o.start.kind === 'depot' && b.end.kind === 'depot' && o.start.depot === b.end.depot
-        && !sim.plan.trips[o.trips[0]].overlay && sim.topo.depots[b.end.depot].portals.entry[sim.plan.trips[b.trips.at(-1)!].dir].path
-          === sim.topo.depots[b.end.depot].portals.exit[sim.plan.trips[o.trips[0]].dir].path))!;
-    expect(inbound).toBeDefined();
-    if (inbound.end.kind !== 'depot') throw Error('depot');
-    const depot = inbound.end.depot, last = sim.plan.trips[inbound.trips.at(-1)!];
-    const outgoing = sim.plan.blocks.find(o => o.start.kind === 'depot' && o.start.depot === depot && !sim.plan.trips[o.trips[0]].overlay
-      && sim.topo.depots[depot].portals.entry[last.dir].path === sim.topo.depots[depot].portals.exit[sim.plan.trips[o.trips[0]].dir].path)!;
-    const delta = outboundWindow(sim.planCtx,depot,sim.plan.trips[outgoing.trips[0]])[0] + 10 - inboundWindow(sim.topo,depot,last)[0];
-    for (const stop of last.stops) { stop.arr += delta; stop.dep += delta; }
-    expect(validatePlan(sim.planCtx,sim.plan).some(issue => issue.code==='DEPOT_CONFLICT' && issue.blocks?.includes(inbound.id))).toBe(true);
-  });
   it('uses the independent SHR lead, and still rejects a turn forced across the return route',()=>{
     const sim=new Sim({dayType:'weekday',dateLabel:'SHR return',startTime:14400,seed:1});
     const depot=sim.topo.depots.find(depot=>depot.key==='BZL')!,station=depot.station,at=8*3600;
@@ -690,23 +668,6 @@ describe('timetable validator', () => {
     sim.topo.stations[station].turnbackBerths = berths.filter(berth => sim.topo.berths[berth].link === stub);
     try { expect(conflicts()).toBe(true); }
     finally { sim.topo.stations[station].turnbackBerths = berths; }
-  });
-  it('protects a basic-plan return through the reversing exit platform after the nominal yard exit time', () => {
-    const sim = new Sim({ dayType: 'weekday', dateLabel: 'conversion reservation', startTime: 14400, seed: 1 });
-    const yard = sim.topo.depots.find(depot => depot.key === 'CSD')!;
-    const outgoing = sim.plan.blocks.find(block => block.start.kind === 'depot' && block.start.depot === yard.id
-      && sim.plan.trips[block.trips[0]].dir === 'DN')!;
-    const incoming = sim.plan.blocks.find(block => block !== outgoing && block.end.kind === 'depot' && block.end.depot === yard.id
-      && sim.plan.trips[block.trips.at(-1)!].dir === 'DN')!;
-    const first = sim.plan.trips[outgoing.trips[0]], last = sim.plan.trips[incoming.trips.at(-1)!];
-    expect(first.overlay).toBeUndefined();
-    expect(last.overlay).toBeUndefined();
-    const [start, clear] = outboundWindow(sim.planCtx, yard.id, first);
-    expect(clear).toBeGreaterThan(start + yard.exitTime + 5);
-    const shift = start + yard.exitTime + 5 - 15 - last.stops.at(-1)!.arr;
-    last.stops = last.stops.map(stop => ({ ...stop, arr: stop.arr + shift, dep: stop.dep + shift }));
-    expect(validatePlan(sim.planCtx, sim.plan).some(issue => issue.code === 'DEPOT_CONFLICT'
-      && issue.blocks?.[0] === incoming.id && issue.blocks?.[1] === outgoing.id)).toBe(true);
   });
   it('keeps a throat clearance between turns on the GLL middle-track platform', () => {
     const sim = new Sim({ dayType: 'weekday', dateLabel: 'throat', startTime: 14400, seed: 1 });

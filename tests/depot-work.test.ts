@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/engine';
-import { newTrain, updateTrainTasks, doorEnable, serviceDutyTail } from '../src/sim/ats';
+import { newTrain, updateTrainTasks, doorEnable } from '../src/sim/ats';
 import { classify } from '../src/sim/halt';
 import { computeBody, indexBodies } from '../src/sim/movement';
 import { blockTasks, depotTasks, platformBerth } from '../src/sim/timetable';
 import type { StopTask, Task } from '../src/sim/model';
-import { assertNoCollision } from './helpers';
 import { carryWorld, DAY_S } from '../src/sim/operatingDay';
 import { collectResourceRequests } from '../src/sim/resourceArbitration';
 import { recordTransition } from '../src/sim/invariants';
@@ -219,31 +218,6 @@ describe('fixed depot work', () => {
     expect(overlap,details).toBe(true);expect(entered,details).toBe(true);expect(left,details).toBe(true);
     expect(train.eb,details).toBe(false);expect(exit?.eb,details).toBe(false);
   },30000);
-  it('keeps an eastbound reverse exit behind an inbound train on the same CSD lead', () => {
-    const sim=new Sim({dayType:'weekday',dateLabel:'shared-csd-lead',startTime:14400,seed:7,noPossessions:true});
-    for(const train of [...sim.trainList])sim.removeTrain(train);
-    const depot=sim.topo.depots.find(d=>d.key==='CSD')!;
-    const block=sim.plan.blocks.find(b=>b.start.kind==='depot'&&b.start.depot===depot.id&&sim.plan.trips[b.trips[0]].dir==='DN')!;
-    if(block.start.kind!=='depot')throw Error('missing eastbound departure');
-    for(const b of sim.plan.blocks)if(b.id!==block.id)sim.blockDone.add(b.id);
-    block.train=undefined;sim.t=block.start.time;
-    const tasks:Task[]=[];depotTasks(sim.topo,depot.id,'DN',tasks);
-    const work=tasks.find((t):t is StopTask=>t.k==='stop'&&t.depotWork?.kind==='in')!;
-    const berth=sim.topo.berths[work.berth],train=newTrain(sim,null,berth.link,berth.offset,berth.dir,[{link:berth.link,dir:berth.dir}],'entry');
-    train.tasks=tasks.slice(tasks.indexOf(work));train.inService=false;train.stopDist=0;computeBody(sim,train);indexBodies(sim);
-    let entered=false,left=false;
-    for(let i=0;i<12000&&!(entered&&left);i++){
-      sim.step();if(i%10===0)assertNoCollision(sim);
-      entered=!sim.trains.has(train.id);
-      const exit=sim.trainList.find(t=>t.block===block.id);
-      if(exit&&exit.link!==depot.transferPaths[depot.portals.exit.DN.path].links[1])left=true;
-      if(!entered&&exit)expect(exit.body.some(b=>b.link===berth.link)).toBe(false);
-    }
-    const exit=sim.trainList.find(t=>t.block===block.id);
-    const details=JSON.stringify({entered,left,inbound:train.halt,exit:exit?.halt,events:sim.events.slice(-3).map(e=>e.text)});
-    expect(entered,details).toBe(true);expect(left,details).toBe(true);
-    expect(train.eb,details).toBe(false);expect(exit?.eb,details).toBe(false);
-  },30000);
   it('carries remaining fixed work across the operating-day boundary', () => {
     const from=new Sim({dayType:'weekday',date:'2026-10-19',dateLabel:'carry-work',startTime:14400,seed:7,noPossessions:true});
     const next=new Sim({dayType:'weekday',date:'2026-10-20',dateLabel:'carry-work-next',startTime:14400,seed:8,noPossessions:true});
@@ -295,23 +269,6 @@ describe('fixed depot work', () => {
     train.stopDist=0;updateTrainTasks(sim,train);
     expect(train.phase).toBe('reversing');expect(train.tbStage).toBe('reverse');
     expect(sim.integrity.violations.filter(v=>v.kind==='FSM')).toEqual([]);
-  });
-  it('anchors a duty exchange at the passenger stop after the depot cab change', () => {
-    const sim=new Sim({dayType:'weekday',dateLabel:'exchange-source-anchor',startTime:14400,seed:7,noPossessions:true});
-    const block=sim.plan.blocks.find(b=>{
-      if(b.start.kind!=='depot')return false;
-      const trip=sim.plan.trips[b.trips[0]],depot=sim.topo.depots[b.start.depot];
-      return trip.revenue&&depot.portals.exit[trip.dir].reverse&&trip.stops.some(s=>s.st===depot.station&&s.stop);
-    })!;
-    expect(block).toBeDefined();if(block.start.kind!=='depot')throw Error('expected depot');
-    const trip=sim.plan.trips[block.trips[0]],station=sim.topo.depots[block.start.depot].station;
-    const original=blockTasks(sim.topo,sim.plan,block);
-    expect(original.some(t=>t.k==='stop'&&t.trip===trip.id&&t.station===station&&t.note==='出段换端')).toBe(true);
-    const tail=serviceDutyTail(sim,block,trip,station)!;
-    expect(tail[0]).toMatchObject({k:'stop',trip:trip.id,station,revenue:true,doors:true});
-    expect(tail[0]).not.toHaveProperty('note','出段换端');
-    expect(tail.some(t=>t.k==='stop'&&t.trip===trip.id&&t.station===trip.to)).toBe(true);
-    expect(serviceDutyTail(sim,block,trip,-1)).toBeUndefined();
   });
   it('still releases the platform boundary before a later ordinary departure after same-platform work', () => {
     const sim=new Sim({dayType:'weekday',dateLabel:'work-turn-boundary',startTime:14400,seed:7,noPossessions:true});
