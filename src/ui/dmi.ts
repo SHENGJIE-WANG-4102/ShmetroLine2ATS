@@ -498,27 +498,30 @@ function scrollButton(c: CanvasRenderingContext2D, b: { x: number; y: number; w:
 /** wheel / axle status: scalloped ring with a letter (Line 2 photos) on an axle line (Casco) */
 
 function wheel(c: CanvasRenderingContext2D, x: number, y: number, glyph: 'B' | 'M' | '') {
-  // brake-disc symbol (Line 2 cab photo 2026-10-21, Casco video): one thick ring with the letter,
-  // flanked by square brackets as tall as the ring, their flanges reaching in to the ring and a
-  // short axle stub out from the middle of each
+  // brake-disc symbol measured on the Line 2 cab photo (2026-10-21, 20:28): an upright oval with the
+  // letter, square brackets about two thirds its height standing clear of it with their flanges running
+  // under it, and a short block out from the middle of each bracket
   c.strokeStyle = C.white;
   c.fillStyle = C.white;
   c.lineCap = 'butt';
-  c.lineWidth = 4;
-  for (const s of [-1, 1]) {
-    const bx = x + s * 27;
-    c.beginPath();
-    c.moveTo(x + s * 19, y - 19); c.lineTo(bx, y - 19); c.lineTo(bx, y + 19); c.lineTo(x + s * 19, y + 19);
-    c.moveTo(bx, y); c.lineTo(bx + s * 8, y);
-    c.stroke();
-  }
   c.lineWidth = 4.5;
-  c.beginPath(); c.arc(x, y, 20, 0, Math.PI * 2); c.stroke();
+  for (const s of [-1, 1]) {
+    const bx = x + s * 25;
+    c.beginPath();
+    c.moveTo(x + s * 16, y - 15); c.lineTo(bx, y - 15); c.lineTo(bx, y + 15); c.lineTo(x + s * 16, y + 15);
+    c.stroke();
+    c.fillRect(s < 0 ? x - 33 : x + 27, y - 4, 6, 8);
+  }
+  c.fillStyle = C.bg;
+  c.beginPath(); c.ellipse(x, y, 18, 22, 0, 0, Math.PI * 2); c.fill();
+  c.lineWidth = 4.5;
+  c.stroke();
   // B standing / braking, M from the start (user photos 2026-11-02), empty while coasting
-  c.font = `bold 26px ${LATIN}`;
+  c.fillStyle = C.white;
+  c.font = `600 30px ${LATIN}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(glyph, x, y + 1);
+  c.fillText(glyph, x, y + 2);
   c.textAlign = 'left';
   c.textBaseline = 'alphabetic';
 }
