@@ -643,6 +643,9 @@ export interface Fault {
   recoverable?: boolean;
   /** Timed field intervention for a failed train blocking an existing rescue. */
   maintenanceAt?: number;
+  /** trainFail: seconds the train has stood since the fault; the alarm sounds once it has stood
+   * TRAIN_FAIL_REPORT_S (the driver reports after stopping, 用户 2026-12-05). Absent once reported. */
+  stoodS?: number;
   /** inject → effect → procedure → recovery → closed (fsm.ts FAULT) */
   stage: FaultState;
   /** when the stage was entered */

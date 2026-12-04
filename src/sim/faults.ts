@@ -199,7 +199,7 @@ export function injectFault(sim: Sim, kind: FaultKind, target: number, duration:
       failTrain(sim, tr, rec, rec ? Math.min(duration || 240, 600) : Infinity);
       f.repairAt = rec ? tr.failRecoverAt : Infinity;
       f.text = `列车 ${trainLabel(tr)}（${tr.vehicle}）故障停车`;
-      sim.log('A', '列车', `${f.text}，司机处置中${rec ? '' : '（无法自行恢复，需组织救援）'}`, { key: `tf-${tr.id}` });
+      f.stoodS = 0;
       break;
     }
     case 'traction':
@@ -258,13 +258,23 @@ export function requestTrainMaintenance(sim: Sim, id: number): { ok: boolean; ms
  * a second for the float residue (D178) */
 const CLOCK_EPS = 1e-6;
 
-export function faultsTick(sim: Sim) {
+/** 用户决定 2026-12-05：列车故障报警（提示音）在车停稳 30 s 后才出 */
+export const TRAIN_FAIL_REPORT_S = 30;
+
+export function faultsTick(sim: Sim, dt = 0) {
   const { topo } = sim;
   for (const f of sim.faults) {
     if (f.repaired) continue;
     if (f.kind === 'trainFail') {
       const tr = sim.trains.get(f.target);
       if (!tr) { f.repaired = true; continue; }
+      if (f.stoodS !== undefined) {
+        f.stoodS = tr.v > 0.01 ? 0 : f.stoodS + dt;
+        if (f.stoodS >= TRAIN_FAIL_REPORT_S) {
+          f.stoodS = undefined;
+          sim.log('A', '列车', `${f.text}，司机处置中${tr.failRecoverable ? '' : '（无法自行恢复，需组织救援）'}`, { key: `tf-${tr.id}` });
+        }
+      }
       if (tr.failRecoverable && sim.t >= tr.failRecoverAt - CLOCK_EPS) {
         recoverTrain(sim, tr);
         f.repaired = true;

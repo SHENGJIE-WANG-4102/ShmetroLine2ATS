@@ -265,3 +265,10 @@ D184 收尾的随机压测（`work/fuzz-d184/`，9 例：第二天、天气、�
   - 最后一趟要跑到施工结束时刻以后、施工一点时间都不剩的，也是错误。
   - 【假设】延长运营可以推迟夜间施工，施工结束时刻不变（施工时间被压缩），不往后推。依据：上海地铁大客流延长运营时，夜间施工计划按延长后的收车时间顺延。如果实际做法是施工整体后移（结束也推后，影响次日首班），这里要改。
 - 公共文件：`src/sim/planning.ts`；新测试 `tests/possession-postpone.test.ts`。
+
+## D266 列车故障报警在车停稳 30 s 后才出（2026-12-05，用户决定）
+
+- 定了什么：注入列车故障后，A 级报警（和它的提示音）不再立刻出，等故障车停稳满 30 s 才出（`TRAIN_FAIL_REPORT_S`，`src/sim/faults.ts`）。车又动了就重新计。可恢复故障在 30 s 内恢复的，不出报警。
+- 计时存在故障记录上的 `stoodS`（累计秒数，不存时刻，跨日不用平移）；报出后清掉。
+- 公共文件：`src/sim/faults.ts`、`src/sim/model.ts`（`Fault.stoodS`）、`src/sim/engine.ts`（`faultsTick` 传 dt）。
+- 验证：tsc、check-rules 干净；`tests/rescue-duty.test.ts` 全过。没有跑随机压测。

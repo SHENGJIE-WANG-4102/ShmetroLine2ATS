@@ -303,3 +303,4 @@
 | D263 | [热备是一个位置，不是一列固定的车：缺车的车次先用热备，闲车顶上（2026-12-04）](decisions/rolling-stock.md) | 车底 | 早上不再有只跑首班的车 |
 | D264 | [2 号线按车型取加减速：02A01、02A02/03/04 用 12-04 实测（2026-12-05）](decisions/onboard.md) | 车载 | 运行图仍按 02A05 排 |
 | D265 | [2 号线 DMI 模式字样：AM/CM 显示 ATO/ATPM，TBTC 下最大可用模式 TBTC-ATO（2026-12-05，用户决定）](decisions/ui-audio.md) | 界面 | 部分取代 D253 固定 DTO-CBTC |
+| D266 | [列车故障报警在车停稳 30 s 后才出（2026-12-05，用户决定）](decisions/operations.md) | 运营 | 用户反馈 |

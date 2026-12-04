@@ -491,7 +491,7 @@ export class Sim {
     driverRM(this);
     runARS(this, true);
     passengersTick(this, dt);
-    faultsTick(this);
+    faultsTick(this, dt);
     envTick(this);
     dispatcherTick(this);
     standbyTick(this);
