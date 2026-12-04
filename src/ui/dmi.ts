@@ -498,33 +498,34 @@ function scrollButton(c: CanvasRenderingContext2D, b: { x: number; y: number; w:
 /** wheel / axle status: scalloped ring with a letter (Line 2 photos) on an axle line (Casco) */
 
 function wheel(c: CanvasRenderingContext2D, x: number, y: number, glyph: 'B' | 'M' | '') {
-  // brake-disc symbol after the Casco video close-up (user 2026-12-05): a square bracket on each side
-  // with an axle stub outwards, its flanges tucked under a thick outer ring, sitting a little low as if
-  // seen in perspective; the letter sits in a thinner inner ring
+  // brake-disc symbol after the Casco video close-up (user 2026-12-05), drawn as if seen slightly from
+  // above: the thick outer ring sits high; the inner ring with the letter, and the two square brackets
+  // with their axle stubs, sit lower on one axis, the brackets tucked under the outer ring
+  const hub = y + 4;
+  const rim = y - 5;
   c.strokeStyle = C.white;
   c.fillStyle = C.white;
   c.lineCap = 'butt';
   c.lineWidth = 4;
-  const top = y - 11, bot = y + 15, mid = (top + bot) / 2;
   for (const s of [-1, 1]) {
-    const bx = x + s * 29;
+    const bx = x + s * 27;
     c.beginPath();
-    c.moveTo(x + s * 17, top); c.lineTo(bx, top); c.lineTo(bx, bot); c.lineTo(x + s * 17, bot);
-    c.moveTo(bx, mid); c.lineTo(bx + s * 8, mid);
+    c.moveTo(x + s * 19, hub - 11); c.lineTo(bx, hub - 11); c.lineTo(bx, hub + 11); c.lineTo(x + s * 19, hub + 11);
+    c.moveTo(bx, hub); c.lineTo(bx + s * 9, hub);
     c.stroke();
   }
   c.fillStyle = C.bg;
-  c.beginPath(); c.arc(x, y, 22, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.arc(x, rim, 23, 0, Math.PI * 2); c.fill();
   c.lineWidth = 4.5;
-  c.beginPath(); c.arc(x, y, 22, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.arc(x, rim, 23, 0, Math.PI * 2); c.stroke();
   c.lineWidth = 2.5;
-  c.beginPath(); c.arc(x, y, 14, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.arc(x, hub, 13, 0, Math.PI * 2); c.stroke();
   // B standing / braking, M from the start (user photos 2026-11-02), empty while coasting
   c.fillStyle = C.white;
-  c.font = `bold 19px ${LATIN}`;
+  c.font = `bold 18px ${LATIN}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(glyph, x, y + 1);
+  c.fillText(glyph, x, hub + 1);
   c.textAlign = 'left';
   c.textBaseline = 'alphabetic';
 }
