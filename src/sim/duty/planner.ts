@@ -85,7 +85,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   const issues: PlanIssue[] = [];
   const mv = createMoves(ctx, trips, periods, { runOn: input.runOn && { ...input.runOn, locked } });
   const { lineEnd, arr, dep, live, services, leavingFrom, throughMin, waitLimit, index, slot, lastService, POSITIONING, startOf, endOf, link,
-    standbyPlaces, reserve, yards, safe, exits, inbound, outbound, addExit, addInbound, position, feed, distanceTo, dropHeld, releasable, homeBy } = mv;
+    standbyPlaces, reserve, release, yards, safe, exits, inbound, outbound, addExit, addInbound, position, feed, distanceTo, dropHeld, releasable, homeBy } = mv;
   /** the requested runs, before any duty joins or leaves one partway */
   const requestedEnd = new Map(services.map(t => [t.id, { to: t.to, at: arr(t) }]));
   // D252: the last planned call at each station. A return may cut a run only
@@ -210,6 +210,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       result.spare.splice(result.spare.indexOf(car), 1);
       result.unmet.splice(result.unmet.indexOf(want), 1);
     }
+    standbyRelay(T, result, turnAllowed);
     if (dutyDebugOn()) {
       const why = (a: GenTrip, d: GenTrip) => {
         const wait = dep(d) - arr(a);
@@ -238,6 +239,39 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       const turns = arrivals.filter(a => a.next !== undefined && trips[a.next].dir !== a.dir && !a.standby);
       const outs = turns.map(a => trips[a.next!]).sort((x, y) => dep(x) - dep(y));
       turns.forEach((a, k) => link(a, outs[k]));
+    }
+  }
+
+  /** D263: the hot standby is a place, not a car (D148: 高峰可先取用，峰后补回). A departure
+   * left without a car takes the car standing there when a car left idle at the same end can
+   * take its place and the standby's own departure: the line's cars run before a yard's. */
+  function standbyRelay(T: number, result: { spare: Car[]; unmet: Want[] }, turnAllowed: (a: GenTrip, d: GenTrip, stand?: boolean) => boolean) {
+    for (const want of result.unmet.slice().sort((a, b) => a.at - b.at)) {
+      const d = want.trip;
+      if (locked.has(d.id)) continue;
+      const windows = standbyPlaces.get(T) ?? [];
+      const w = windows.find(x => x.from < dep(d) && x.to > dep(d));
+      const stand = w && services.find(t => t.standby && t.to === T && arr(t) === w.from && t.next !== undefined && dep(trips[t.next]) === w.to);
+      if (!w || !stand || !turnAllowed(stand, d)) continue;
+      const out = trips[stand.next!];
+      const relief = result.spare.filter(c => c.trip.next === undefined && arr(c.trip) > w.from && turnAllowed(c.trip, out))
+        .sort((x, y) => Math.abs(arr(x.trip) - dep(d)) - Math.abs(arr(y.trip) - dep(d)));
+      release(T, w.from, w.to);
+      const car = relief.find(c => {
+        if (!reserve(T, w.from, dep(d))) return false;
+        if (reserve(T, arr(c.trip), w.to)) return true;
+        release(T, w.from, dep(d));
+        return false;
+      });
+      if (!car) { mv.hold(T, w.from, w.to); continue; }
+      out.prev = undefined;
+      link(stand, d);
+      link(car.trip, out);
+      car.trip.standby = true;
+      windows.splice(windows.indexOf(w), 1, { from: arr(car.trip), to: w.to });
+      result.spare.splice(result.spare.indexOf(car), 1);
+      result.unmet.splice(result.unmet.indexOf(want), 1);
+      if (dutyDebugOn()) dutyDebug.push(`relay ${STATIONS[T].id} ${fmt(w.from)}→${fmt(dep(d))}, ${fmt(arr(car.trip))}→${fmt(w.to)}`);
     }
   }
 

@@ -206,6 +206,11 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   };
   /** a stand fixed before any duty is fitted (a base plan's, a draft-chained turn's): held without a check */
   const hold = (st: number, from: number, to: number) => places.set(st, [...(places.get(st) ?? []), { from, to: to + clearAfter(st), dep: to }]);
+  /** undo a committed stand (a standby relay hands the place to another car) */
+  const release = (st: number, from: number, to: number) => {
+    const list = places.get(st) ?? [], i = list.findIndex(p => p.from === from && p.dep === to);
+    if (i >= 0) list.splice(i, 1);
+  };
 
   // ---- the yards: depots and line storage places
   const yards: Yard[] = topo.depots.map((dp, d) => ({ id: d, depot: d, station: -1, stock: Math.min(ctx.initialStock?.[d] ?? dp.capacity, dp.capacity), sent: 0, name: dp.name }));
@@ -961,7 +966,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
 
   return {
     E, lineEnd, factor, arr, dep, live, services, leavingFrom, lineEndStand, throughMin, waitLimit, openers, index, slot, lastService, POSITIONING,
-    addMove, startOf, endOf, link, places, standbyPlaces, reserve, hold, yards, asTrip, safe, moveStops, outerQuiet, exitClear, entryClear,
+    addMove, startOf, endOf, link, places, standbyPlaces, reserve, hold, release, yards, asTrip, safe, moveStops, outerQuiet, exitClear, entryClear,
     exits, inbound, outbound, addExit, addInbound, dropInbound, fitBefore, fitAfter, toward, depotDir, position, lowest, canDraw, canTake,
     feed, distanceTo, idleYard, dropHeld, releasable, homeBy, join, seedBase, unseed, clearAfter, leadMoves, stationedStandby, storedSpare,
     get redirecting() { return redirecting; }, set redirecting(v: typeof redirecting) { redirecting = v; },
