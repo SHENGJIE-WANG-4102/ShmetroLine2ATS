@@ -498,17 +498,30 @@ function scrollButton(c: CanvasRenderingContext2D, b: { x: number; y: number; w:
 /** wheel / axle status: scalloped ring with a letter (Line 2 photos) on an axle line (Casco) */
 
 function wheel(c: CanvasRenderingContext2D, x: number, y: number, glyph: 'B' | 'M' | '') {
+  // brake-disc symbol after the Casco video close-up (user 2026-12-05): a square bracket on each side
+  // with an axle stub outwards, its flanges tucked under a thick outer ring, sitting a little low as if
+  // seen in perspective; the letter sits in a thinner inner ring
   c.strokeStyle = C.white;
   c.fillStyle = C.white;
-  // wheelset symbol after the Casco video close-ups: one thick ring hard against two
-  // thick axle-box bars, each with a short axle stub outwards; the letter fills the ring
-  c.lineWidth = 5;
   c.lineCap = 'butt';
-  c.beginPath(); c.moveTo(x - 38, y); c.lineTo(x - 29, y); c.moveTo(x + 29, y); c.lineTo(x + 38, y);
-  c.moveTo(x - 27, y - 15); c.lineTo(x - 27, y + 15); c.moveTo(x + 27, y - 15); c.lineTo(x + 27, y + 15); c.stroke();
-  c.beginPath(); c.arc(x, y, 19, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = 4;
+  const top = y - 11, bot = y + 15, mid = (top + bot) / 2;
+  for (const s of [-1, 1]) {
+    const bx = x + s * 29;
+    c.beginPath();
+    c.moveTo(x + s * 17, top); c.lineTo(bx, top); c.lineTo(bx, bot); c.lineTo(x + s * 17, bot);
+    c.moveTo(bx, mid); c.lineTo(bx + s * 8, mid);
+    c.stroke();
+  }
+  c.fillStyle = C.bg;
+  c.beginPath(); c.arc(x, y, 22, 0, Math.PI * 2); c.fill();
+  c.lineWidth = 4.5;
+  c.beginPath(); c.arc(x, y, 22, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = 2.5;
+  c.beginPath(); c.arc(x, y, 14, 0, Math.PI * 2); c.stroke();
   // B standing / braking, M from the start (user photos 2026-11-02), empty while coasting
-  c.font = `bold 27px ${LATIN}`;
+  c.fillStyle = C.white;
+  c.font = `bold 19px ${LATIN}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillText(glyph, x, y + 1);
