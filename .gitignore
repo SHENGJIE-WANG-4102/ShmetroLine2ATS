@@ -31,13 +31,20 @@ reference/line14/field/
 # 14号线外部调研资料包，用户未同意入库
 reference/line14/research/
 
-# 用户现场原始素材（大文件，不公开）
-reference/line2/PIS10-26/
-reference/line2/PIS_10.16/
-reference/line2/PIS_10.22/
-reference/line2/pis1026/
-reference/line2/recordings/
-reference/line2/11_2/
+# 用户现场原始素材（大文件，不公开）：照片、视频、录音、MetroLog 原始录制
+reference/line2/Measured_Data/Photo/
+reference/line2/Measured_Data/recordings/
+reference/*/Measured_Data/Train_Performance/20*_*/
+reference/line11/实测/第1次/原始数据/
+reference/line11/实测/第1次/DS/
+reference/line11/实测/第2次/
+reference/**/*.wav
+reference/**/*.m4a
+reference/**/*.mp4
+reference/*.zip
+# 高德采集的探针和中间文件（正式文本在 reference/line11/timetable/ 本层和 page-*/）
+reference/line11/timetable/_probe/
+reference/line11/timetable/work/
 
 # 第三方资料，不随仓库分发（清单见 reference/external-sources.md）
 /reference/上海轨道交通全网配线V*.pdf

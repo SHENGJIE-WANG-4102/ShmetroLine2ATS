@@ -1,0 +1,5 @@
+﻿interval,from_station,to_station,depart_s,arrive_s,run_time_s,distance_m,v_max_kmh,v_avg_kmh,accel_plateau_mps2,accel_jerk_mps3,brake_start_speed_kmh,brake_plateau_mps2,brake_plateau_s,brake_jerk_mps3,brake_time_s,brake_distance_m,gps_coverage,speed_source,traction_source,brake_source,repositioning,valid,note,station_interval
+1,,,155.44,297.22,141.78,1628.509,78.54,41.35,1.061,0.521,19.022,0.596,8.95,0.072,11.46,31.631,0.796,GPS,IMU,IMU,False,True,,1
+2,,,362.9,513.85,150.95,2033.5,74.639,48.497,1.015,0.555,53.806,0.657,23.87,0.345,26.23,192.042,0.83,GPS,IMU,IMU,False,True,,2
+3,,,563.06,688.93,125.87,1469.957,77.486,42.042,1.077,0.498,30.864,0.631,17.33,0.35,17.34,79.148,0.599,GPS+IMU,IMU,IMU,False,True,,3
+4,,,737.77,821.6,83.83,996.895,68.534,42.811,1.082,0.582,41.483,0.661,17.87,0.339,20.06,110.81,0.0,IMU,IMU,IMU,False,True,,4

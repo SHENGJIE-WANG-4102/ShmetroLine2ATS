@@ -1,0 +1,68 @@
+[
+ {
+  "ta": 85.5,
+  "tb": 158.7,
+  "pre": [
+   71.5,
+   85.0
+  ],
+  "post": [
+   159.2,
+   174.7
+  ],
+  "dwell_before_s": 55.4,
+  "dwell_after_s": 62.0,
+  "rest_tilt_deg": 0.24,
+  "from_station": "天潼路",
+  "to_station": "四川北路"
+ },
+ {
+  "ta": 220.7,
+  "tb": 297.1,
+  "pre": [
+   206.7,
+   220.2
+  ],
+  "post": [
+   297.6,
+   313.1
+  ],
+  "dwell_before_s": 62.0,
+  "dwell_after_s": 27.7,
+  "rest_tilt_deg": 0.44,
+  "from_station": "四川北路",
+  "to_station": "海伦路"
+ },
+ {
+  "ta": 324.8,
+  "tb": 429.1,
+  "pre": [
+   310.8,
+   324.3
+  ],
+  "post": [
+   429.6,
+   445.1
+  ],
+  "dwell_before_s": 27.7,
+  "dwell_after_s": 28.1,
+  "rest_tilt_deg": 0.4,
+  "from_station": "海伦路",
+  "to_station": "邮电新村"
+ },
+ {
+  "ta": 456.0,
+  "tb": 549.5,
+  "pre": [
+   443.0,
+   455.5
+  ],
+  "post": [
+   443.0,
+   455.5
+  ],
+  "from_station": "邮电新村",
+  "to_station": "四平路",
+  "note": "录音在四平路停稳后1.8 s结束，没有到站后的静止窗，终点重力借用邮电新村发车前"
+ }
+]

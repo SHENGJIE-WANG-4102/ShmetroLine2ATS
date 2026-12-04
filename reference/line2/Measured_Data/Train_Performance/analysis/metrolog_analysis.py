@@ -4,7 +4,8 @@
     python metrolog_analysis.py <session_dir> <segments.json|-> <out.csv>
 
 `segments.json` 为 `-` 或 `auto` 时从 markers.csv 自动分区间；没有 markers（例如 14 号线那次）
-时传 reference 里已有的 segments.json。JSON 元素：
+时传 reference 里已有的 segments.json。传 `accel` 或 `accel:站1,站2,…` 时不看 markers，
+全程按加速度+气压找停站（2026-12-04 两趟只打了第一站的标记）；给了站名就要求停站数对上。JSON 元素：
     {"ta": 积分起点, "tb": 积分终点,
      "pre": [静止窗起, 静止窗止],   # 可选，默认取 ta 前最后 12 s
      "post": [静止窗起, 静止窗止]}  # 可选，默认取 tb 后 2–18 s
@@ -170,38 +171,60 @@ def segments_from_markers(markers, t0):
     } for s in segs if s["stop"]["t_ns"] > s["start"]["t_ns"]]
 
 
-def auto_segments_from_accel(T, A, pressure, t0):
-    """Fallback for a recording without markers: long quiet + flat-pressure runs are stops."""
+def auto_segments_from_accel(T, A, pressure, t0, stations=None):
+    """Stops from the IMU, for recordings without (or with too few) markers.
+
+    Pass 1: coarse stop blocks = low vibration and flat pressure for >= 15 s (gaps < 6 s merged).
+    Pass 2: inside each block the train is standing only where the 1 s low-passed accel vector
+    equals the block's rest gravity. Smooth ATO traction and braking are as quiet as a dwell, so
+    pass 1 alone overstates each dwell by ~15 s and cuts every run short (2026-12-04 data).
+    Blocks whose vibration median stays >= 0.08 m/s^2 are constant-speed running on viaduct
+    (no piston wind, so pressure is flat too), not stops. `stations` names the stops in order.
+    """
     mag = np.linalg.norm(A, axis=1)
     vib = pd.Series(mag).rolling(int(2 * FS), center=True, min_periods=20).std().to_numpy()
+    calm = np.nan_to_num(vib, nan=9) < 0.10
     if pressure is not None:
         pr = pd.Series(np.interp(T, pressure["t"], pressure["hpa"])).rolling(
             int(2 * FS), center=True, min_periods=10).std().to_numpy()
-        calm = np.nan_to_num(vib, nan=9) < 0.06
         calm &= np.nan_to_num(pr, nan=9) < 0.03
-    else:
-        calm = np.nan_to_num(vib, nan=9) < 0.04
-    # require 8 s of calm; dwells are 30–50 s
-    n = int(8 * FS)
-    quiet = pd.Series(calm.astype(int)).rolling(n, center=True, min_periods=n).sum().to_numpy() >= n
-    idx = np.where(quiet)[0]
-    if len(idx) == 0:
-        return []
     blocks = []
-    s0 = p = idx[0]
-    for k in idx[1:]:
-        if k - p > FS:
-            blocks.append((s0, p))
-            s0 = k
-        p = k
-    blocks.append((s0, p))
-    blocks = [(a, b) for a, b in blocks if (b - a) / FS >= 8]
+    start = None
+    for i, c in enumerate(calm):
+        if c and start is None:
+            start = i
+        elif not c and start is not None:
+            if blocks and (start - blocks[-1][1]) / FS < 6.0:
+                blocks[-1][1] = i
+            else:
+                blocks.append([start, i])
+            start = None
+    if start is not None:
+        blocks.append([start, len(calm)])
+    low = pd.DataFrame(A).rolling(int(FS), center=True, min_periods=10).mean().to_numpy()
+    stops = []
+    for i0, i1 in blocks:
+        if (i1 - i0) / FS < 15.0:
+            continue
+        pts = low[i0:i1:30]
+        dense = (np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2) < 0.05).sum(1)
+        rest = pts[np.argmax(dense)]
+        standing = np.where(np.linalg.norm(low[i0:i1] - rest, axis=1) < 0.10)[0]
+        j0, j1 = i0 + standing[0], i0 + standing[-1]
+        if np.nanmedian(vib[j0:j1 + 1]) >= 0.08:
+            continue
+        stops.append((j0 / FS, j1 / FS))
+    if stations and len(stations) != len(stops):
+        raise SystemExit(f"found {len(stops)} stops {[(round(a), round(b)) for a, b in stops]} "
+                         f"but {len(stations)} station names were given")
+    names = stations or [""] * len(stops)
     segs = []
-    for (_, a), (b, _) in zip(blocks, blocks[1:]):
-        ta, tb = a / FS + 2.0, b / FS - 2.0
-        if tb - ta > 10:
-            segs.append({"ta": ta, "tb": tb, "from_station": "", "to_station": "",
-                         "stop_source": "auto", "note": ""})
+    for k, ((a0, a1), (b0, b1)) in enumerate(zip(stops, stops[1:])):
+        segs.append({"ta": a1, "tb": b0,
+                     "pre": [max(a0, a1 - 14.0), a1 - 0.5], "post": [b0 + 0.5, min(b0 + 16.0, b1)],
+                     "dwell_before_s": round(a1 - a0, 1), "dwell_after_s": round(b1 - b0, 1),
+                     "from_station": names[k], "to_station": names[k + 1],
+                     "stop_source": "auto", "note": ""})
     return segs
 
 
@@ -219,6 +242,15 @@ def windows_for(ta, tb, prev_tb, next_ta):
     if post_end - post_start < 3.0:
         post_end = tb + 8.0
     return [pre_start, pre_end], [post_start, post_end]
+
+
+def gravity_change_deg(T, A, pre, post):
+    """Angle between the rest gravity before departure and after arrival. Above ~1.5° the phone
+    was moved in between and the linear gravity interpolation (so speed/distance) is unusable."""
+    g0 = np.median(A[(T >= pre[0]) & (T < pre[1])], 0)
+    g1 = np.median(A[(T >= post[0]) & (T < post[1])], 0)
+    c = g0 @ g1 / (np.linalg.norm(g0) * np.linalg.norm(g1))
+    return float(np.degrees(np.arccos(np.clip(c, -1.0, 1.0))))
 
 
 def interval(T, A, ta, tb, pre, post):
@@ -416,7 +448,11 @@ def main(session_dir, seg_json, out_csv):
     except Exception:
         pass
 
-    if seg_json and seg_json.lower() not in ("-", "auto", "none"):
+    if seg_json and seg_json.lower().startswith("accel"):
+        # markers too sparse (only the first stations tapped): segment every stop from the IMU
+        names = seg_json.split(":", 1)[1].split(",") if ":" in seg_json else None
+        segs = auto_segments_from_accel(T, A, pressure_data, t0, names)
+    elif seg_json and seg_json.lower() not in ("-", "auto", "none"):
         segs = json.load(open(seg_json, encoding="utf-8"))
         for s in segs:
             s.setdefault("from_station", "")
@@ -460,8 +496,10 @@ def main(session_dir, seg_json, out_csv):
         if m is None:
             prev_tb = tb
             continue
+        tilt = gravity_change_deg(T, A, pre, post)
         valid = bool(
-            np.isfinite(m["v_max_kmh"]) and m["v_max_kmh"] <= 120
+            tilt <= 1.5
+            and np.isfinite(m["v_max_kmh"]) and m["v_max_kmh"] <= 120
             and (not np.isfinite(m["accel_plateau_mps2"]) or 0.3 <= m["accel_plateau_mps2"] <= 1.3)
             and (not np.isfinite(m["brake_plateau_mps2"]) or 0.1 <= m["brake_plateau_mps2"] <= 1.5)
         )
@@ -489,6 +527,8 @@ def main(session_dir, seg_json, out_csv):
                 "brake_plateau_mps2", "brake_plateau_s", "brake_jerk_mps3",
                 "brake_time_s", "brake_distance_m", "gps_coverage", "speed_source",
                 "traction_source", "brake_source")},
+            "dwell_before_s": s.get("dwell_before_s", np.nan),
+            "phone_tilt_deg": tilt,
             "repositioning": bool(m["distance_m"] < 100.0 and m["run_time_s"] < 30.0),
             "valid": valid,
             "note": s.get("note", ""),
@@ -496,7 +536,8 @@ def main(session_dir, seg_json, out_csv):
         if row["repositioning"] and not row["note"]:
             row["note"] = "补位"
         if not valid and not row["note"]:
-            row["note"] = "数据不可用（手机移动/下车走动）"
+            row["note"] = ("手机姿态变了，速度/距离不可用" if tilt > 1.5
+                           else "数据不可用（手机移动/下车走动）")
         rows.append(row)
         prev_tb = tb
 

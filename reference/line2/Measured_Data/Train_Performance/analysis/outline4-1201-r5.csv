@@ -1,0 +1,8 @@
+﻿interval,from_station,to_station,depart_s,arrive_s,run_time_s,distance_m,v_max_kmh,v_avg_kmh,accel_plateau_mps2,accel_jerk_mps3,brake_start_speed_kmh,brake_plateau_mps2,brake_plateau_s,brake_jerk_mps3,brake_time_s,brake_distance_m,gps_coverage,speed_source,traction_source,brake_source,repositioning,valid,note,station_interval
+1,,,27.24,133.44,106.2,1370.549,80.723,46.459,2.526,0.867,37.734,0.51,6.82,0.372,19.5,26.707,0.851,GPS,GPS,IMU,False,False,数据不可用（手机移动/下车走动）,
+2,,,184.13,285.22,101.09,1316.875,75.533,46.896,1.06,0.832,,,,,,,0.855,GPS,IMU,IMU,False,True,,1.0
+3,,,325.71,327.14,1.43,0.927,2.822,2.334,3.216,-0.011,,,,,,,0.0,IMU,IMU,IMU,True,False,补位,
+4,,,347.5,468.96,121.46,2116.923,140.29,62.744,0.657,0.787,197.663,3.203,38.24,1.04,38.25,699.766,0.77,GPS,IMU,IMU,False,False,数据不可用（手机移动/下车走动）,
+5,,,518.68,665.74,147.06,2067.623,77.081,50.615,2.421,0.814,,,,,,,0.808,GPS,GPS,IMU,False,False,数据不可用（手机移动/下车走动）,
+6,,,709.38,783.48,74.1,910.498,78.856,44.235,2.26,2.071,,,,,,,0.54,GPS+IMU,GPS,IMU,False,False,数据不可用（手机移动/下车走动）,
+7,,,887.95,972.5,84.55,7063.683,575.273,300.76,1.465,2.148,567.506,7.448,32.81,0.679,32.82,2623.133,0.0,IMU,IMU,IMU,False,False,数据不可用（手机移动/下车走动）,
