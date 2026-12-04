@@ -39,31 +39,38 @@ L11_ORDER = ["嘉定北", "嘉定西", "白银路", "嘉定新城", "马陆", "�
 
 CLASSES = [
     dict(key="02A01", line="2号线", name="02A01", color="#3d8f3d",
+         mode="DTO GoA3", traction="西门子 SIBAC", signal="卡斯柯 CBTC",
          dir=f"{L2}/20261204_212932_2号线_往蟠祥路·国家会计学院_020096",
          seg="accel:凌空路,川沙,华夏东路,创新中路,唐镇,广兰路,金科路,张江高科,龙阳路,世纪公园,上海科技馆,世纪大道,浦东南路,陆家嘴",
          date="12-04", dist=L2_DIST),
     dict(key="02A02/03/04", line="2号线", name="02A02/03/04", color="#2c7bb6",
+         mode="DTO GoA3", traction="阿尔斯通 ONIX 1500（02A03）", signal="卡斯柯 CBTC",
          dir=f"{L2}/20261204_200443_2号线_往浦东1号2号航站楼_020487",
          seg="accel:江苏路,静安寺,南京西路,人民广场,南京东路,陆家嘴,浦东南路,世纪大道,上海科技馆,世纪公园,龙阳路,张江高科,金科路,广兰路,唐镇,创新中路,华夏东路,川沙",
          date="12-04", dist=L2_DIST),
     dict(key="02A05", line="2号线", name="02A05", color="#7a52c7",
+         mode="DTO GoA3", traction="纵横 TKQ506B", signal="卡斯柯 CBTC",
          dir=f"{L2}/20261201_210345_2号线往SNAI_02A05_21.03", seg=f"{L2}/segments.json", date="12-01"),
-    dict(key="04A01", line="4号线", name="04A01（西门子）", color="#e07b00",
+    dict(key="04A01", line="4号线", name="04A01", color="#e07b00",
+         mode="STO GoA2", traction="西门子 SIBAC", signal="卡斯柯启骥 TACS",
          dir=f"{REF}/line4/Measured_Data/Train_Performance/20261202_221833_4号线内圈宜山路", seg="-",
          date="12-02", stations=["中潭路", "上海火车站", "宝山路", "海伦路", "临平路"]),
-    dict(key="10A01", line="10号线", name="10A01【假设】", color="#b38a00",
+    dict(key="10A01", line="10号线", name="10A01", color="#b38a00",
+         mode="UTO GoA4", traction="阿尔斯通 ONIX 152HP", signal="卡斯柯 Urbalis 888",
          dir=f"{REF}/line10/Measured_Data/Train_Performance/20261204_222724_10号线_往基隆路_010206",
          seg=f"{REF}/line10/Measured_Data/Train_Performance/segments.json", date="12-04"),
-    dict(key="11", line="11号线", name="（车型未记）", color="#a5262f",
+    dict(key="11A01", line="11号线", name="11A01", color="#a5262f",
+         mode="STO GoA2", traction="西门子 SIBAC", signal="上海电气泰雷兹 TSTCBTC 1.0",
          dir=f"{REF}/line11/实测/第1次/原始数据", seg="-", date="11-19", stations=L11_ORDER, dist=L11_DIST),
-    dict(key="14A01", line="14号线", name="14A01（全自动）", color="#2a9d63",
+    dict(key="14A01", line="14号线", name="14A01", color="#2a9d63",
+         mode="UTO GoA4", traction="庞巴迪 MITRAC TC1110", signal="上海电气泰雷兹 TSTCBTC 2.0",
          dir=f"{REF}/line14/Measured_Data/Train_Performance/20261201_204210_14桂桥路测试1",
          seg=f"{REF}/line14/Measured_Data/Train_Performance/segments.json", date="12-01"),
 ]
 
 # 人工挑定的站间（segment 序号 k，见 --scan）。没写的车型取评分最好的。
 # 选法：评分靠前里挑 1–2 km、起步—惰行—制动完整的一段；02A05、14 号线沿用 12-01 图里的那段。
-PICK = {"04A01": 2, "11": 9, "02A01": 7, "02A02/03/04": 3, "02A05": 7, "10A01": 2, "14A01": 3}
+PICK = {"04A01": 2, "11A01": 9, "02A01": 7, "02A02/03/04": 3, "02A05": 7, "10A01": 2, "14A01": 3}
 
 
 def marker_times(sess):
@@ -256,14 +263,13 @@ def draw_row(fig, gs_row, cls, c):
     if b0 is not None:
         ax.hlines(-bpk, tz[b0], tz[b1], colors="k", linestyles="--", lw=1)
         ax.text(tz[b0], -1.05, f"制动 {bpk:.2f} m/s²", fontsize=8.5, ha="left")
-    src = "GPS（停站前后 IMU 补）" if r["used_gps"].mean() > 0.5 else (
-        "IMU 积分，按官方站距缩放" if f["k_scale"] != 1.0 else "IMU 积分（±15–20%）")
+    src = "GPS" if r["used_gps"].mean() > 0.5 else ("IMU×站距校正" if f["k_scale"] != 1.0 else "IMU")
     names = f"{c['names'][0]}→{c['names'][1]}" if c["names"][0] else f"第 {r['k']} 个区间"
-    ax.set_title(f"{cls['line']} {cls['name']} · {names}（{'官方' if f['official'] else '约'} "
+    ax.set_title(f"{cls['line']} {cls['name']}（{cls['mode']}）· {names}（{'官方' if f['official'] else '约'} "
                  f"{(f['official'] or total) / 1000:.2f} km，{m['run_time_s']:.0f} s）",
                  loc="left", fontsize=11, color=cls["color"], fontweight="bold")
-    ax.text(1.0, 1.10, f"{cls['date']} · 速度={src} · 上沿刻度=距发车 m", transform=ax.transAxes,
-            ha="right", fontsize=7.5, color="0.4")
+    ax.text(1.0, 1.115, f"牵引 {cls['traction']} · 信号 {cls['signal']} · {cls['date']} · 速度 {src}", transform=ax.transAxes,
+            ha="right", fontsize=7, color="0.4")
     ax.set_ylabel("纵向加速度 m/s²", color="#d62728", fontsize=9)
     # ---- braking zoom ----
     if b0 is None:
@@ -322,12 +328,12 @@ def plot(out_png):
     ax_t.axis("off")
     head = ["车型", "区间", "距离", "运行时分", "起步平台", "满牵引 / 到速度", "最高速", "惰行/保速",
             "中途再牵引 / 制动", "开始制动", "制动平台", "制动全程 / 距离", "停车前后"]
-    cells = [[f"{x['cls']['line']} {x['cls']['name']}", x["names"], f"{x['dist']:.0f} m", f"{x['run']:.0f} s",
+    cells = [[f"{x['cls']['line']} {x['cls']['name']}（{x['cls']['mode']}）", x["names"], f"{x['dist']:.0f} m", f"{x['run']:.0f} s",
               f"{x['apk']:.2f}", f"{x['trac_s']:.0f} s / {x['trac_v']:.0f} km/h", f"{x['vmax']:.0f} km/h",
               f"{x['coast_s']:.0f} s", f"{x['mid'][0]} / {x['mid'][1]} 次", f"{x['vb']:.0f} km/h",
               f"{x['bpk']:.2f}", f"{x['brake_t']:.0f} s / {x['brake_d']:.0f} m", x["stop"]] for x in rows]
     tab = ax_t.table(cellText=cells, colLabels=head, loc="upper center", cellLoc="center",
-                     colWidths=[0.11, 0.09, 0.05, 0.05, 0.05, 0.08, 0.05, 0.05, 0.07, 0.05, 0.05, 0.08, 0.22])
+                     colWidths=[0.14, 0.09, 0.05, 0.05, 0.05, 0.08, 0.05, 0.05, 0.07, 0.05, 0.05, 0.08, 0.19])
     tab.auto_set_font_size(False)
     tab.set_fontsize(9)
     tab.scale(1, 2.3)
@@ -339,7 +345,7 @@ def plot(out_png):
         elif j == 0:
             cell.set_text_props(color=rows[i - 1]["cls"]["color"], fontweight="bold")
     fig.text(0.05, 0.008,
-             "红线：1 Hz 低通纵向加速度；灰线：3 Hz；蓝线：速度（站间零速约束）；灰底：加速度在 −0.15～+0.08 之间、持续 ≥5 s 的段"
+             "红线：1 Hz 低通纵向加速度；灰线：3 Hz；蓝线：速度（站间零速约束；GPS=高架用 GPS、停站前后 IMU 补，IMU×站距校正=积分后按官方站距缩放）；上沿刻度：距发车距离 m；灰底：加速度在 −0.15～+0.08 之间、持续 ≥5 s 的段"
              "（惰行和轻微保速用加速度计分不开，差约 0.03 m/s²）；橙色竖条：手机点标记造成的干扰，不是车的动作。\n"
              "开始制动 = 最后一次制动前加速度最后高于 −0.15 的时刻；中途再牵引/制动 = 首次牵引后、最后制动前 |a| > 0.25 持续 ≥2 s 的次数"
              "（地下坡道会带进约 ±0.2 的偏移，次数只作参考）。加/减速度误差约 ±0.05 m/s²；IMU 积分的速度和距离误差约 ±15–20%（有官方站距的已按站距缩放）。",

@@ -5,6 +5,7 @@
 | 项目 | 内容 |
 |---|---|
 | 名称 | 桂桥路测试1，20:42 起录 |
+| 车 / 信号 | 14A01（8A，庞巴迪 MITRAC 牵引）；上海电气泰雷兹 TSTCBTC 2.0，UTO GoA4 |
 | 设备 | Xiaomi 25098PN5AC（Android 17），MetroLog 1.2.0 |
 | 时长 | 10 分 01 秒，5 个站间区间 |
 | 通道 | 加速度、陀螺仪各约 232 Hz；game rotation vector 200 Hz；气压 25 Hz；**没开录音**；GPS 无数据（地下） |
