@@ -857,7 +857,7 @@ export class Sim {
         grade: gradePermille(this.topo, tr.link, tr.off, tr.dir), slip: tr.slip,
         stopDist: Number.isFinite(tr.stopDist) ? tr.stopDist : -1, a: tr.a, manual: tr.manual, notch: tr.notch, atoDriver: tr.atoDriver, reverser: tr.reverser ?? 1, doorEnable: doorEnable(this, tr),
         dwellLeft: tr.phase === 'dwell' || tr.phase === 'reversing' ? Math.max(0, tr.dwellUntil - this.t) : 0,
-        nextStation: nextStopStation(tr), ebReason: tr.eb ? tr.ebReason : tr.stopUntil > this.t ? tr.stopReason : '',
+        nextStation: nextStopStation(tr), ebReason: tr.eb ? tr.ebReason : tr.stopUntil > this.t ? tr.stopReason : '', ebCause: tr.eb ? tr.ebCause : '',
         nextStopSkipped: t0?.k === 'stop' && t0.revenue && t0.dep !== null &&
           (tr.skipStations.has(t0.station) || this.plat[this.topo.berths[t0.berth].platform].skip),
         halt: tr.halt.code === 'NONE' ? null : {

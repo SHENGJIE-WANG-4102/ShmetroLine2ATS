@@ -783,6 +783,8 @@ export interface TrainSnap {
   comm: boolean;
   mode: Mode;
   eb: boolean;
+  /** why the EB holds ('' when released); optional for older replay snapshots */
+  ebCause?: EbCause;
   phase: TrainPhase;
   tbStage: TurnbackState;
   depotStage: DepotState;

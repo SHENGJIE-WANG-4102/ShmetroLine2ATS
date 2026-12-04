@@ -492,3 +492,15 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 表盘下方最大可用模式：原来固定 DTO-CBTC（D253），改为按列车当前能用的等级：CBTC 下 DTO-CBTC，TBTC 后备下 TBTC-ATO（用户 2026-12-05）。`dmiModeLabel` 从一个字符串改为按等级给字样（`src/data/ui.ts`、`src/data/lines/line2/ui.ts`），等级取 `availableMode`，没写的等级显示实时的「模式-等级」。部分取代 D253 的「固定 DTO-CBTC」。
 - 公共文件：`src/ui/dmi.ts`、`src/ui/drivingMode.ts`、`src/data/ui.ts`。11、14 号线不变。
 - 按用户要求本次没跑测试，只过了 tsc 和 check-rules。
+
+## D267 2 号线 DMI 按卡斯柯官方视频补超速显示、RAD、轮对图标（2026-12-05，用户决定）
+
+依据：用户提供的卡斯柯官方视频截图（徐泾东样板段，CBTC/TBTC 边界）。
+- 超速：超过允许速度时指针、表心小圈和数字变红；超速紧急制动（`ebCause === 'overspeed'`）时整个大表盘红白交替闪烁（墙钟 1 Hz），直到缓解；消息栏记「EB:超速」（线路数据 `dmiAlarms.ebCause`，其他原因的 EB 实拍未见字样，不记）。
+- 紧急制动时右下画红色手掌，取代 D187 的「紧急制动」文字。
+- 允许速度只留外圈红三角，去掉红色弧段和 CM 下表盘内的「推荐/最大」文字（用户决定）。
+- 轮对图标改成单圈粗环紧贴两根轴箱竖条；区间惰行显示空圈【假设】（视频里 34、51 km/h 运行中的车是空圈），原来惰行算 M（D188 前用户同意）被取代。
+- TBTC 下或通信中断时门控模式下方画叉掉的 RAD 框（车地无线未连通）【假设】触发条件；视频里 TBTC 下有、CBTC 下没有。
+- TBTC 下最大可用模式字样按视频改为 ATO-TBTC（D265 写的是 TBTC-ATO）。
+- 没做：视频里表盘左侧的竖向目标距离刻度（用户：实车没见过）；黄色叉框（含义不明）。
+公共文件：`src/ui/dmi.ts`、`src/sim/dmi.ts`（EB 记录按原因取字样）、`src/sim/model.ts`、`src/sim/engine.ts`（快照带 `ebCause`）、`src/data/ui.ts`。验证：tsc、check-rules、`tests/dmi.test.ts`、`tests/stopview.test.ts`。

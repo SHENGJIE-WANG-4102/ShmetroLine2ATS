@@ -77,7 +77,8 @@ export function dmiTick(sim: Sim) {
       dmiNote(sim, tr, availMsg(av), av.mode === 'RM' ? 'warn' : 'info');
     }
     const alarms = LINE.ui.dmiAlarms;
-    if (alarms?.emergencyBrake && !p.eb && cur.eb) dmiNote(sim, tr, alarms.emergencyBrake, 'alarm');
+    const ebText = alarms?.ebCause?.[tr.ebCause] ?? alarms?.emergencyBrake;
+    if (ebText && !p.eb && cur.eb) dmiNote(sim, tr, ebText, 'alarm');
     if (alarms?.speedWarning && !p.over && cur.over) dmiNote(sim, tr, alarms.speedWarning, 'warn');
   }
 }

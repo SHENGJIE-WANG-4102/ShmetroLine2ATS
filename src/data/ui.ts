@@ -13,7 +13,8 @@ export interface LineUiData {
    * train could run in, as on the real screen; absent = the live available mode-level */
   dmiModeLabel?: Partial<Record<'CBTC' | 'TBTC', string>>;
   /** DMI log wording seen on this line's real screen; an absent entry logs nothing. */
-  dmiAlarms?: { speedWarning?: string; emergencyBrake?: string };
+  /** log text when the EB applies: by EB cause (model EbCause), else emergencyBrake for any cause */
+  dmiAlarms?: { speedWarning?: string; emergencyBrake?: string; ebCause?: Partial<Record<string, string>> };
   tripNumber?: { prefix: string; source: 'duty'; digits: number };
   faultProcedures?: Record<string, string>;
   environmentTitle?: string;

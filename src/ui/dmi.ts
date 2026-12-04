@@ -186,9 +186,11 @@ export class Dmi {
     const vp = Math.max(0, Math.min(VMAX, t.vPermit * 3.6));
     const eb = t.eb;
     const over = !eb && v > vp + 0.5;
+    // 卡斯柯官方视频：超速紧急制动时整个表盘红白交替闪烁（停稳后到缓解前一直闪），按墙钟 1 Hz，倍速下也看得清
+    const flashRed = eb && t.ebCause === 'overspeed' && Math.floor(performance.now() / 500) % 2 === 0;
 
     this.topBar(c, t, d, now);
-    this.dial(c, v, vp, eb, over, t);
+    this.dial(c, v, vp, over || eb && t.ebCause === 'overspeed', flashRed, t);
     this.rightColumn(c, t, d, eb, now);
     this.statusRow(c, t, d, now);
     this.bottom(c, d, now);
@@ -242,11 +244,13 @@ export class Dmi {
 
   // ------------------------------------------------------------ speedometer
 
-  private dial(c: CanvasRenderingContext2D, v: number, vp: number, eb: boolean, over: boolean, t: TrainSnap) {
+  /** overspeed: needle and hub red; flashRed: the whole dial drawn red (one phase of the overspeed-EB flash) */
+  private dial(c: CanvasRenderingContext2D, v: number, vp: number, overspeed: boolean, flashRed: boolean, t: TrainSnap) {
+    const ink = flashRed ? C.red : C.white;
     const ang = (s: number) => -Math.PI / 2 - SWEEP / 2 + (Math.max(0, Math.min(VMAX, s)) / VMAX) * SWEEP;
     const pt = (a: number, r: number): [number, number] => [CX + Math.cos(a) * r, CY + Math.sin(a) * r];
     // rim ring
-    c.strokeStyle = C.white;
+    c.strokeStyle = ink;
     c.lineWidth = 2;
     c.beginPath(); c.arc(CX, CY, R, ang(0), ang(VMAX)); c.stroke();
     // ticks: every 2 km/h, longer every 10, labelled every 20
@@ -258,7 +262,7 @@ export class Dmi {
       c.lineWidth = long ? 4 : 2;
       c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
     }
-    c.fillStyle = C.white;
+    c.fillStyle = ink;
     c.font = `bold 24px ${FONT}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -277,14 +281,10 @@ export class Dmi {
     // CM advisory follows the Line 14 cab (user photo 2025-09-05): yellow = recommended,
     // green = maximum (permitted), red = EB intervention with the red arc beyond it.
     const recommendation = recommendedSpeed(t);
-    // permitted speed: red arc on the outer rim from the permitted speed to the end of the scale + red marker
-    // 【假设】no arc while standing without authority: the standing DTO photo (HOLD) shows none
+    // permitted speed: only the red marker on the rim, no arc and no text (卡斯柯官方视频，用户 2026-12-05)
+    // 【假设】no marker while standing without authority: the standing DTO photo (HOLD) shows none
     if (t.phase !== 'failed' && !(v < 0.5 && vp < 1)) {
       const red = recommendation !== null ? Math.min(VMAX, vp + PERF.atpTolerance * 3.6) : vp;
-      c.strokeStyle = C.red;
-      c.lineWidth = 6;
-      c.lineCap = 'butt';
-      c.beginPath(); c.arc(CX, CY, R + 5, ang(red), ang(VMAX)); c.stroke();
       marker(red, C.red);
       if (recommendation !== null) marker(vp, C.green);
     }
@@ -295,29 +295,22 @@ export class Dmi {
     const [nx, ny] = pt(na, R - 24);
     const [l1x, l1y] = pt(na - Math.PI / 2, 6);
     const [l2x, l2y] = pt(na + Math.PI / 2, 6);
-    c.fillStyle = C.white;
+    // 卡斯柯官方视频：超速时指针、表心圈和数字变红
+    const hub = overspeed ? C.red : ink;
+    c.fillStyle = hub;
     c.beginPath(); c.moveTo(l1x, l1y); c.lineTo(nx, ny); c.lineTo(l2x, l2y); c.closePath(); c.fill();
     // hub with the digital speed
     c.fillStyle = C.bg;
     c.beginPath(); c.arc(CX, CY, 32, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = C.white;
+    c.strokeStyle = hub;
     c.lineWidth = 3;
     c.beginPath(); c.arc(CX, CY, 32, 0, Math.PI * 2); c.stroke();
-    c.fillStyle = eb ? C.red : over ? C.yellow : C.white;
+    c.fillStyle = hub;
     c.font = `bold 28px ${FONT}`;
     c.fillText(String(Math.round(v)), CX, CY + 1);
-    c.fillStyle = C.white;
+    c.fillStyle = ink;
     c.font = `bold 20px ${FONT}`;
     c.fillText('km/h', CX, CY + 118);
-    if (recommendation !== null) {
-      // one row inside the dial under the hub: white labels, values in the marker colours
-      c.font = `18px ${FONT}`;
-      c.textAlign = 'left';
-      const parts = [['推荐 ', C.white], [String(Math.round(recommendation)), C.yellow], ['　最大 ', C.white], [String(Math.round(vp)), C.green]] as const;
-      let x = CX - parts.reduce((w, [text]) => w + c.measureText(text).width, 0) / 2;
-      for (const [text, colour] of parts) { c.fillStyle = colour; c.fillText(text, x, CY + 72); x += c.measureText(text).width; }
-      c.textAlign = 'center';
-    }
     c.textBaseline = 'alphabetic';
   }
 
@@ -398,23 +391,21 @@ export class Dmi {
       c.beginPath();
       c.moveTo(ax + (left ? -12 : 12), 311); c.lineTo(ax, 297); c.lineTo(ax, 325); c.closePath(); c.fill();
     }
-    // 用户决定（2026-11-07，D187）：this line shows only 紧急制动. Overspeed,
-    // slip/slide, door and stop-reason texts were extrapolated (no photo shows
-    // them); stop reasons stay in the ATS train detail and the event log.
-    if (eb) {
-      c.font = `bold 26px ${FONT}`;
-      c.fillStyle = C.red;
-      c.fillText('紧急制动', 520, 446, 230);
-    }
+    // 卡斯柯官方视频：TBTC 下（无车地无线）和通信中断时，门控模式下方是叉掉的 RAD 框【假设】触发条件
+    if (t.level === 'TBTC' || !t.comm) radioLost(c, 523, 422);
+    // 卡斯柯官方视频：紧急制动时右下是红色手掌（取代 D187 的「紧急制动」文字）
+    if (eb) palm(c, 692, 462, C.red);
   }
 
   // ------------------------------------------------------------ row under the dial
 
   private statusRow(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiData | null, now: number) {
     const y = 460;
-    // 用户实拍（2026-11-02）：起步前 B 变 M，比黄箭头晚 0.5～1 s（用户）；惰行也算 M（用户同意），制动、静止为 B
-    const motor = startCue(d, now, 1.25) || t.a > 0.05 || t.v > 0.05 && t.a >= -0.12;
-    wheel(c, 62, y, motor ? 'M' : 'B');
+    // 用户实拍（2026-11-02）：起步前 B 变 M，比黄箭头晚 0.5～1 s（用户）；制动、静止为 B。
+    // 卡斯柯官方视频：区间运行中的车（1车 34 km/h、3车 51 km/h）是空圈，按惰行处理【假设】
+    const motor = startCue(d, now, 1.25) || t.a > 0.05;
+    const coast = !motor && t.v > 0.05 && t.a >= -0.12;
+    wheel(c, 62, y, motor ? 'M' : coast ? '' : 'B');
     c.fillStyle = C.white;
     c.font = `bold 26px ${FONT}`;
     c.textAlign = 'left';
@@ -506,22 +497,59 @@ function scrollButton(c: CanvasRenderingContext2D, b: { x: number; y: number; w:
 
 /** wheel / axle status: scalloped ring with a letter (Line 2 photos) on an axle line (Casco) */
 
-function wheel(c: CanvasRenderingContext2D, x: number, y: number, glyph: 'B' | 'M') {
+function wheel(c: CanvasRenderingContext2D, x: number, y: number, glyph: 'B' | 'M' | '') {
   c.strokeStyle = C.white;
   c.fillStyle = C.white;
-  c.lineWidth = 3;
-  // brake-disc symbol: B in a ring between two brackets with stubs (photo 2026-10-21)
-  c.beginPath(); c.moveTo(x - 34, y); c.lineTo(x - 26, y); c.moveTo(x + 26, y); c.lineTo(x + 34, y);
-  c.moveTo(x - 26, y - 13); c.lineTo(x - 26, y + 13); c.moveTo(x + 26, y - 13); c.lineTo(x + 26, y + 13); c.stroke();
-  c.beginPath(); c.arc(x, y, 20, 0, Math.PI * 2); c.stroke();
-  c.beginPath(); c.arc(x, y, 15, 0, Math.PI * 2); c.lineWidth = 2; c.stroke();
-  // B standing / braking, M from the start (user photos 2026-11-02)
-  c.font = `bold 24px ${LATIN}`;
+  // wheelset symbol after the Casco video close-ups: one thick ring hard against two
+  // thick axle-box bars, each with a short axle stub outwards; the letter fills the ring
+  c.lineWidth = 5;
+  c.lineCap = 'butt';
+  c.beginPath(); c.moveTo(x - 38, y); c.lineTo(x - 29, y); c.moveTo(x + 29, y); c.lineTo(x + 38, y);
+  c.moveTo(x - 27, y - 15); c.lineTo(x - 27, y + 15); c.moveTo(x + 27, y - 15); c.lineTo(x + 27, y + 15); c.stroke();
+  c.beginPath(); c.arc(x, y, 19, 0, Math.PI * 2); c.stroke();
+  // B standing / braking, M from the start (user photos 2026-11-02), empty while coasting
+  c.font = `bold 27px ${LATIN}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillText(glyph, x, y + 1);
   c.textAlign = 'left';
   c.textBaseline = 'alphabetic';
+}
+
+/** radio-link symbol crossed out: a box with RAD and both diagonals (Casco video, TBTC) */
+function radioLost(c: CanvasRenderingContext2D, x: number, y: number) {
+  const col = '#ec6a3c';
+  c.strokeStyle = col;
+  c.fillStyle = col;
+  c.lineWidth = 3;
+  c.strokeRect(x, y, 66, 46);
+  c.font = `bold 22px ${LATIN}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText('RAD', x + 33, y + 24);
+  c.textAlign = 'left';
+  c.textBaseline = 'alphabetic';
+  c.lineWidth = 2;
+  c.beginPath(); c.moveTo(x, y); c.lineTo(x + 66, y + 46); c.moveTo(x + 66, y); c.lineTo(x, y + 46); c.stroke();
+}
+
+/** open right palm, fingers up (Casco video): drawn while the EB holds */
+function palm(c: CanvasRenderingContext2D, x: number, y: number, col: string) {
+  c.fillStyle = col;
+  // palm
+  roundRect(c, x - 16, y - 6, 32, 30, 9);
+  c.fill();
+  // four fingers, the middle ones longest, and the thumb out to the left
+  for (const [dx, len] of [[-12, 22], [-4, 28], [4, 27], [12, 20]] as const) {
+    roundRect(c, x + dx - 3.5, y - 6 - len, 7, len + 8, 3.5);
+    c.fill();
+  }
+  c.save();
+  c.translate(x - 15, y + 8);
+  c.rotate(-0.75);
+  roundRect(c, -4, -18, 8, 22, 4);
+  c.fill();
+  c.restore();
 }
 
 /** cab front in profile with the traction / brake arrow (right column) */
