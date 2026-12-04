@@ -10,7 +10,7 @@
 
 # 七种车型对比（5 条线）
 
-`compare_7classes.png`：按线路、车型顺序（02A01、02A02/03/04、02A05、04A01、10A01、11A01、14A01）各挑一个最干净的站间。车型后面括号里一律是驾驶模式和自动化等级；每行右上角的灰字是牵引系统、信号系统、录制日期和速度来源。左边是整段加速度和速度，上沿刻度是距发车的距离；右边是停站前制动放大。底下的表汇总起步、惰行/保速、中途再牵引/制动、开始制动、制动平台、停车前后。
+`compare_7classes.png`（220 dpi）和 `compare_7classes.pdf`（矢量，放多大都清楚，文字可搜）：按线路、车型顺序（02A01、02A02/03/04、02A05、04A01、10A01、11A01、14A01）各挑一个最干净的站间。车型后面括号里一律是驾驶模式和自动化等级；每行右上角的灰字是牵引系统、信号系统、录制日期和速度来源。左边是整段加速度和速度，上沿刻度是距发车的距离；右边是停站前制动放大。底下的表汇总起步、惰行/保速、中途再牵引/制动、开始制动、制动平台、停车前后。
 
 | 车型 | 牵引 / 信号 | 区间 | 起步 | 制动平台 | 开始制动 | 停车前后 |
 |---|---|---|---|---|---|---|
@@ -29,7 +29,7 @@
 复现（仓库根目录）：
 
 ```powershell
-py -3.14 reference\line2\Measured_Data\Train_Performance\analysis\compare_classes.py reference\line2\Measured_Data\Train_Performance\compare_7classes.png
+py -3.14 reference\line2\Measured_Data\Train_Performance\analysis\compare_classes.py reference\line2\Measured_Data\Train_Performance\compare_7classes.png reference\line2\Measured_Data\Train_Performance\compare_7classes.pdf
 ```
 
 # 2026-12-01：02A05

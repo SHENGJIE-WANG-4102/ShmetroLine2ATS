@@ -3,7 +3,8 @@
 用法（在仓库根目录）：
     py -3.14 reference/line2/Measured_Data/Train_Performance/analysis/compare_classes.py --scan
         列出每个车型所有有效站间和干净度评分
-    py -3.14 reference/line2/Measured_Data/Train_Performance/analysis/compare_classes.py <out.png>
+    py -3.14 reference/line2/Measured_Data/Train_Performance/analysis/compare_classes.py <out.png> [<out.pdf> …]
+        PNG 按 DPI 出位图；PDF / SVG 是矢量，放多大都清楚
         每个车型取 PICK 里指定的站间（没指定就取评分最好的）出图
 """
 import os
@@ -213,6 +214,12 @@ def describe_stop(f, bpk):
     return "\n".join(parts)
 
 
+def lift_above(ax, twin):
+    """Draw the acceleration axis (curve and labels) over its speed twin."""
+    ax.set_zorder(twin.get_zorder() + 1)
+    ax.patch.set_visible(False)
+
+
 def draw_row(fig, gs_row, cls, c):
     r, f, m = c["r"], c["f"], c["r"]["m"]
     t, a1 = r["t"], r["a1"]
@@ -235,13 +242,14 @@ def draw_row(fig, gs_row, cls, c):
         dur = (b_ - a_) / M.FS
         if dur >= 8:
             ax.text((tz[a_] + tz[b_ - 1]) / 2, 0.38, f"惰行/保速\n{dur:.0f} s，{np.mean(a1[a_:b_]):+.2f}",
-                    ha="center", va="bottom", fontsize=7.5, color="#55606e")
+                    ha="center", va="bottom", fontsize=7.5, color="#55606e", bbox=LABEL_BOX)
     ax.plot(tz, a3, color="0.6", lw=0.6)
     ax.plot(tz, a1, color="#d62728", lw=1.6)
     axv = ax.twinx()
     axv.plot(tz, speed_kmh, color="#6c9be8", lw=1.4)
     axv.set_ylim(0, 92)
     axv.set_ylabel("速度 km/h", color="#3b75d6", fontsize=9)
+    lift_above(ax, axv)
     ax.set_xlim(tz[0], tz[-1])
     # distance ticks along the top
     axd = ax.twiny()
@@ -257,12 +265,12 @@ def draw_row(fig, gs_row, cls, c):
     if ta0 is not None:
         ax.hlines(apk, tz[ta0], tz[ta1], colors="k", linestyles="--", lw=1)
         ax.text(tz[ta1] + 1, 1.0, f"起步 {apk:.2f} m/s²\n持续 {(ta1 - ta0) / M.FS:.0f} s，到 {speed_kmh[ta1]:.0f} km/h",
-                fontsize=8.5, va="center")
+                fontsize=8.5, va="center", bbox=LABEL_BOX)
     b0, b1 = f["brake"]
     bpk = m["brake_plateau_mps2"]
     if b0 is not None:
         ax.hlines(-bpk, tz[b0], tz[b1], colors="k", linestyles="--", lw=1)
-        ax.text(tz[b0], -1.05, f"制动 {bpk:.2f} m/s²", fontsize=8.5, ha="left")
+        ax.text(tz[b0], -1.05, f"制动 {bpk:.2f} m/s²", fontsize=8.5, ha="left", bbox=LABEL_BOX)
     src = "GPS" if r["used_gps"].mean() > 0.5 else ("IMU×站距校正" if f["k_scale"] != 1.0 else "IMU")
     names = f"{c['names'][0]}→{c['names'][1]}" if c["names"][0] else f"第 {r['k']} 个区间"
     ax.set_title(f"{cls['line']} {cls['name']}（{cls['mode']}）· {names}（{'官方' if f['official'] else '约'} "
@@ -283,6 +291,7 @@ def draw_row(fig, gs_row, cls, c):
     azv.plot(tz[z0:z1], speed_kmh[z0:z1], color="#6c9be8", lw=1.4)
     azv.set_ylim(0, 92)
     azv.set_ylabel("速度 km/h", color="#3b75d6", fontsize=9)
+    lift_above(axz, azv)
     axz.set_xlim(tz[z0], tz[z1 - 1])
     axz.axvline(tz[on], color="k", ls=":", lw=0.8)
     axz.axvline(tz[i1], color="k", ls=":", lw=0.8)
@@ -310,8 +319,13 @@ def draw_row(fig, gs_row, cls, c):
                 bpk=bpk, brake_t=brake_t, brake_d=brake_d, stop=describe_stop(f, bpk).replace("\n", "；"))
 
 
-def plot(out_png):
+DPI = 220
+LABEL_BOX = dict(fc="white", ec="none", alpha=0.75, pad=1.0)
+
+
+def plot(outs):
     plt.rcParams["font.sans-serif"] = ["Microsoft YaHei"]
+    plt.rcParams["pdf.fonttype"] = 42  # embed TrueType so Chinese text stays text
     plt.rcParams["axes.unicode_minus"] = False
     n = len(CLASSES)
     fig = plt.figure(figsize=(19, 3.5 * n + 4.6))
@@ -350,11 +364,12 @@ def plot(out_png):
              "开始制动 = 最后一次制动前加速度最后高于 −0.15 的时刻；中途再牵引/制动 = 首次牵引后、最后制动前 |a| > 0.25 持续 ≥2 s 的次数"
              "（地下坡道会带进约 ±0.2 的偏移，次数只作参考）。加/减速度误差约 ±0.05 m/s²；IMU 积分的速度和距离误差约 ±15–20%（有官方站距的已按站距缩放）。",
              fontsize=8, color="0.35", wrap=True)
-    fig.savefig(out_png, dpi=100)
+    for out in outs:
+        fig.savefig(out, dpi=DPI)
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--scan":
         scan()
     else:
-        plot(sys.argv[1] if len(sys.argv) > 1 else "compare_classes.png")
+        plot(sys.argv[1:] or ["compare_classes.png"])
