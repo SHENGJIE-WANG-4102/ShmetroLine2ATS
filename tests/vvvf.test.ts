@@ -18,7 +18,11 @@ describe('local inverter take selection and motor phases', () => {
       const ids = new Set(Array.from({ length: 100 }, (_, n) => chooseVvvfTake({ ...identity, runStartedAt: n * 19.1 }, clip)?.id));
       expect(ids.size).toBe(4);
     }
-    expect(chooseVvvfTake({ ...identity, vehicle: '0201' }, 'power')).toBeUndefined();
+    // every Line 2 stock has its own takes (D265): 02A01 and the 02A02 family from saloon recordings
+    for (const [vehicle, type] of [['0201', '02A01'], ['0240', '02A02'], ['0260', '02A03'], ['0280', '02A04']]) {
+      expect(chooseVvvfTake({ ...identity, vehicle }, 'power')?.vehicleType).toBe(type);
+      expect(chooseVvvfTake({ ...identity, vehicle }, 'brake')?.cabinGain).toBeGreaterThan(0);
+    }
     expect(chooseVvvfTake({ ...identity, vehicle: 'unknown' }, 'power')).toBeUndefined();
     expect(chooseVvvfTake(identity, 'power', [])).toBeUndefined();
     expect(chooseVvvfTake(identity, 'brake', [VVVF_TAKES[1]])).toBe(VVVF_TAKES[1]);
@@ -35,7 +39,7 @@ describe('local inverter take selection and motor phases', () => {
     expect(inverterMode(train({ manual: true, atoPhase: 'hold', a: .1 }))).toBe('power');
     expect(inverterMode(train({ manual: true, atoPhase: 'hold', a: 0 }))).toBe('off');
     expect(inverterMode(train({ manual: true, a: -.6 }))).toBe('brake');
-    for (const patch of [{ vehicle: '0201' }, { eb: true }, { failed: true }, { v: 0 }, { phase: 'dwell' as const }]) {
+    for (const patch of [{ vehicle: 'unknown' }, { eb: true }, { failed: true }, { v: 0 }, { phase: 'dwell' as const }]) {
       expect(inverterMode(train({ a: .7, atoPhase: 'traction', ...patch }))).toBe('off');
     }
   });

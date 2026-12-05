@@ -1,4 +1,4 @@
-/** Local-only 02A05 inverter takes, read by measured stator frequency. */
+/** Local-only inverter takes (02A05 pick-ups; older stock from saloon recordings), read by stator frequency. */
 import { VVVF_HZ_PER_MS, VVVF_TAKES, type VvvfClip, type VvvfTake } from '../data/audio/vvvf';
 import { fleetEntry } from '../data/current';
 import type { TrainSnap } from '../sim/model';
@@ -120,7 +120,7 @@ export class VvvfSound {
     this.power = chooseVvvfTake(identity, 'power', VVVF_TAKES.filter(t => this.buf.has(t.power.file)));
     this.brake = chooseVvvfTake(identity, 'brake', VVVF_TAKES.filter(t => this.buf.has(t.brake.file)));
     const enabled = this.ready && (mode === 'brake' ? this.brake : this.power);
-    let target = mode === 'off' || !enabled ? 0 : cabinVvvfGain(v) * this.volumeScale * (.35 + .65 * Math.min(1, Math.max(0, level)));
+    let target = mode === 'off' || !enabled ? 0 : ((mode === 'brake' ? this.brake : this.power)?.cabinGain ?? cabinVvvfGain(v)) * this.volumeScale * (.35 + .65 * Math.min(1, Math.max(0, level)));
     const f = v * VVVF_HZ_PER_MS;
     if (mode === 'brake' && f < BRAKE_TAIL) target *= 2 - f / BRAKE_TAIL;
     this.out.gain.setTargetAtTime(target, now, RAMP_S);

@@ -668,6 +668,9 @@ export interface VvvfClip {
 export interface VvvfTake {
     id: string;
     vehicleType: string;
+    /** A saloon recording, not a pick-up: its level already follows speed as heard on board, so it plays at this
+     * fixed gain instead of the pick-ups' speed-fitted cabin gain (src/ui/vvvf.ts cabinVvvfGain). */
+    cabinGain?: number;
     power: VvvfClip;
     brake: VvvfClip;
 }
