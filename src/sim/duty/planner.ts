@@ -385,6 +385,21 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     d.from = from; d.stops = stops;
     return false;
   };
+  /** D263: before the end of the morning peak a spare car whose run passes `want`'s origin on its outer leg turns
+   * there to take it, its run cut short: the line's cars run before a yard's (D268: a yard still sending cars out
+   * takes none in) */
+  const trimTo = (car: Car, want: Want): boolean => {
+    const a = car.trip, d = want.trip, P = want.station;
+    const i = a.stops.findIndex((p, k) => k > 0 && k < a.stops.length - 1 && p.st === P);
+    if (i < 0 || locked.has(a.id) || locked.has(d.id) || !releasable(a.id) || !outerCut(a.dir, P, false) || !keepsCalls(a, P)) return false;
+    const to = a.to, stops = a.stops;
+    a.to = P;
+    a.stops = stops.slice(0, i + 1).map(p => ({ ...p }));
+    a.stops.at(-1)!.dep = a.stops.at(-1)!.arr;
+    if (endClear(a, stops) && withoutHold(a.id, () => connectAt(a, d, P))) { link(a, d); reindex(a, stops); return true; }
+    a.to = to; a.stops = stops;
+    return false;
+  };
   /** a run cut short at a new end (its dwell there dropped) keeps the
    * headway to the trains passing that stop; `was`: its stops before */
   /** a run cut short keeps its place in the headway index as it now runs */
@@ -605,6 +620,10 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       if (done) break;
       mv.viaCore = across;
       for (const car of candidates) if (position(car, want)) { spare.splice(spare.indexOf(car), 1); done = true; break; }
+      // (before the end of the morning peak, when a car may not go home: D263)
+      if (!done && !across && want.at < noReturnBefore) for (const car of spare.filter(c => c.trip.next === undefined && !endOf.has(c.trip.id))) {
+        if (trimTo(car, want)) { spare.splice(spare.indexOf(car), 1); done = true; break; }
+      }
       if (!done) for (const yard of order) if (feed(yard, want)) { done = true; break; }
       // 用户决定（2026-11-08）：a line end's origin (浦东机场) is not cut back to spare a car
       // running there through the core: 北翟路 cars run east in service and turn there
@@ -677,7 +696,13 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   };
   const nearest = (car: Car) => depots.reduce((a, b) => homeS(car, b) < homeS(car, a) ? b : a);
   const homing = spare.filter(c => c.trip.next === undefined && !endOf.has(c.trip.id)).sort((a, b) => arr(a.trip) - arr(b.trip));
-  const over = topo.depots.map(() => 0), reachable = new Map<Car, Yard>();
+  const over = topo.depots.map(() => 0);
+  /** D268: the yard a car left without a home would reach first if it had room (the yard its cars overfill) */
+  const overfilled = (car: Car): Yard | undefined => {
+    mv.dry = true; mv.early = true;
+    try { return depots.filter(y => directReturn(car, y) || home(car, y) || trimEnd(car, y)).sort((a, b) => homeS(car, a) - homeS(car, b))[0]; }
+    finally { mv.dry = false; mv.early = false; }
+  };
   const later = new Map(depots.map(y => [y.id, homing.filter(c => nearest(c) === y).length]));
   // Each yard ends the day at its own count: first find, without committing,
   // the ways home each car still has, and match the cars to the cars each
@@ -768,7 +793,6 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       pick = assignLeastCost(costs, slots);
     }
     pick.forEach((k, i) => { if (k >= 0) matched.set(rest[i], depots[k]); });
-    costs.forEach((c, i) => { const k = c.reduce<number>((b, x, j) => x !== undefined && (b < 0 || x < c[b]!) ? j : b, -1); if (k >= 0) reachable.set(rest[i], depots[k]); });
     if (dutyDebugOn()) rest.forEach((car, i) => dutyDebug.push(`match ${fmt(arr(car.trip))} ${STATIONS[car.station].id} ${car.trip.dir} → ${pick[i] < 0 ? '-' : depots[pick[i]].name} costs ${depots.map((y, k) => `${y.name}:${costs[i][k]?.toFixed(0) ?? '-'}`).join(' ')} slots ${slots.join(',')}`));
   };
   rematch(homing);
@@ -790,10 +814,13 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (yard) void 0;
     else if (match && trimEnd(car, match) || trimEnd(car)) void 0;
     else if (dutyDebugOn() && dutyDebug.push(`home-fail ${STATIONS[car.station].id} ${car.trip.dir} ${fmt(arr(car.trip))} ${car.trip.kind} ${STATIONS[car.trip.from].id}: ${[...getTrace()!].map(([k, n]) => k + '=' + n).join(' ')} due ${yards.map(y => due(y)).join(',')}`) < 0) void 0;
-    // D268: the yard a car left without a home reaches (cheapest first) was full of the cars only it could take
-    else if (homeless.push(car.trip.id) < 0 || reachable.has(car) && over[reachable.get(car)!.depot]++ < 0) void 0;
-    else issues.push({ severity: 'error', code: 'YARD_BALANCE', t: arr(car.trip),
-      text: `${STATIONS[car.station].name} ${fmt(arr(car.trip))} 到达的车无法回段或存车` });
+    else {
+      homeless.push(car.trip.id);
+      // D268: the yard a car left without a home reaches (cheapest first) was full of the cars only it could take
+      const full = overfilled(car);
+      if (full) over[full.depot]++;
+      issues.push({ severity: 'error', code: 'YARD_BALANCE', t: arr(car.trip), text: `${STATIONS[car.station].name} ${fmt(arr(car.trip))} 到达的车无法回段或存车` });
+    }
     // the car took a yard other than its match (or had none): the cars still to come are matched again to what is left owed
     if (yard !== match || !yard) rematch(homing.slice(i + 1));
   }

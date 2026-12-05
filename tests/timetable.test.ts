@@ -703,7 +703,7 @@ describe('timetable validator', () => {
     // (the block's first run, from its yard, is what is moved)
     const index = occupancy.findIndex((item,i) => i > 0 && item.from < 9 * 3600 && turns(item) && turns(occupancy[i-1])
       && sim.plan.blocks[item.block].start.kind === 'depot'
-      && sim.plan.trips[sim.plan.blocks[item.block].trips[0]].to === 22);
+      && sim.plan.blocks[item.block].trips[0] === item.arrival);
     expect(index).toBeGreaterThan(0);
     const first = occupancy[index-1], second = occupancy[index];
     const feeder = sim.plan.trips[sim.plan.blocks[second.block].trips[0]];

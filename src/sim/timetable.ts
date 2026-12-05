@@ -1291,6 +1291,16 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
     for (const departure of run.departures) {
       const fixed=buildStops(ctx,direction,from,to,departure,true,1,st=>board.has(st)||alight.has(st));
       for (const p of fixed) if (alight.has(p.st)) p.noBoard=true;
+      // D268: a car arriving at the origin turns there into the fixed run (no feeder, no car out of a yard)
+      const turning=turnbackAt(topo,from,back) ? requests.filter(t=>t.dir===back&&t.to===from&&!reserved.has(t.id)&&!t.locked&&!published.has(t.id)
+        && !isPublishedOrigin(ctx,t)&&t.stops.at(-1)!.arr+minTurn(from)<=departure&&departure-t.stops.at(-1)!.arr<=900)
+        .sort((a,b)=>b.stops.at(-1)!.arr-a.stops.at(-1)!.arr)[0] : undefined;
+      if(turning){
+        reserved.add(turning.id); turning.locked=true;
+        const service:ServiceRequest={id:requests.length,dir:direction,kind:'extra',from,to,stops:fixed,revenue:true,locked:true};
+        requests.push(service);index.add(service);anchors.push(service.id);
+        pairs.push([turning.id,-1,service.id,depotIndex(topo,run.depotTo)]);continue;
+      }
       let choice: {arrival: ServiceRequest; station: number; prefix: PlanStop[]; feeder: PlanStop[]} | undefined;
       const stations=topo.stations.filter(st=>ahead(direction,st.index,from) && !!turnbackAt(topo,st.index,back))
         .sort((a,b)=>Math.abs(a.chain-topo.stations[from].chain)-Math.abs(b.chain-topo.stations[from].chain));
@@ -1609,8 +1619,10 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
     for (const chain of patrols) for (let k = 0; k + 1 < chain.length; k++) { drafts[chain[k]].next = chain[k + 1]; drafts[chain[k + 1]].prev = chain[k]; }
     const fixedEnds = new Map<number, number>(draftedEnds);
     for (const [a, b, c, depot, returning] of fixedDraft.pairs) {
-      if (a >= 0) { drafts[a].next = b; drafts[b].prev = a; }
-      drafts[b].next = c; drafts[c].prev = b;
+      // (b < 0: the arriving car turns into the fixed run itself)
+      const into = b >= 0 ? b : c;
+      if (a >= 0) { drafts[a].next = into; drafts[into].prev = a; }
+      if (b >= 0) { drafts[b].next = c; drafts[c].prev = b; }
       if (returning !== undefined) { drafts[c].next = returning; drafts[returning].prev = c; }
       fixedEnds.set(returning ?? c, depot);
     }
@@ -1637,8 +1649,14 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
     const homeFirst = pass.ledger.homeless.length ? new Set(pass.ledger.homeless) : undefined;
     if (homeFirst) pass = draft(homeFirst, rebalance);
     // D268: a car still without a home found the one yard it reaches full (each yard takes back what it sent): that
-    // yard sends that many more cars out in the morning, the yards nearest those departures as many fewer
-    if (pass.ledger.homeless.length) pass = draft(homeFirst, { ...rebalance, sendMore: pass.ledger.over });
+    // yard sends that many more cars out in the morning, the yards nearest those departures as many fewer. A pass
+    // that moves cars between yards may leave others over: they add up, while each pass leaves fewer without a home
+    let sendMore = pass.ledger.over.map(() => 0);
+    for (let left = Infinity; pass.ledger.homeless.length && pass.ledger.homeless.length < left && pass.ledger.over.some(n => n > 0);) {
+      left = pass.ledger.homeless.length;
+      sendMore = sendMore.map((n, d) => n + pass.ledger.over[d]);
+      pass = draft(homeFirst, { ...rebalance, sendMore });
+    }
     return pass;
   };
   return finish(solve());

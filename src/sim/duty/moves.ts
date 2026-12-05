@@ -108,8 +108,14 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   // 用户决定（2026-11-10）：一列车全天再没有活（早高峰东头多出来的车），10:00 前也可以就近顺向进库
   let idleHome = false;
   const homeFrom = () => idleHome ? -Infinity : noReturnBefore;
+  /** while homing ahead of the exits (a car the day left without a home goes home first) the stock bound is not
+   * known yet; such a car stands at its end until its way home fits, as long as a layover (D268) */
+  let early = false;
   /** a car arriving at `arrival`: the shared rule (timetable.ts); an idle car going home stands no longer for 10:00 */
-  const lineEndStand = (st: number, arrival: number) => lineEndStandAt(ctx.dayType, st, arrival, leavingFrom.get(st) ?? [], homeFrom());
+  const lineEndStand = (st: number, arrival: number) => {
+    const stand = lineEndStandAt(ctx.dayType, st, arrival, leavingFrom.get(st) ?? [], homeFrom());
+    return early ? Math.max(stand, MAX_LAYOVER) : stand;
+  };
   /** shortest stop of a car running on at `st` from `at`: passengers alight and board (planned dwell) */
   const throughMin = (st: number, dir: TrackDir, at: number) => Math.max(THROUGH_MIN, plannedDwell(ctx.dayType, st, dir, at, dwellFactorAt(ctx.dayType, at)));
   // D189: an intermediate station with two or more turnback tracks (淞虹路) stands a turning
@@ -552,8 +558,6 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   };
   const canDraw = (yard: Yard, t: number) => lowest(yard, t, -1) >= 0;
   /** a yard never holds more cars than it has places (the day still closes on its own count, `due`) */
-  /** while homing ahead of the exits the stock bound is not known yet */
-  let early = false;
   const canTake = (depot: number, t: number) => {
     if (early) return true;
     const yard = yards[depot], places = topo.depots[depot].capacity;
