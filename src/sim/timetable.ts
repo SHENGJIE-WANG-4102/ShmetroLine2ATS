@@ -636,6 +636,18 @@ export function layoutService(ctx: PlanContext) {
   const namedRoute = (kind: string) => SIMULATION.timetable.terminals.routes?.[kind]?.map(stationIndex);
   /** a named route published for the other direction only (terminals.oneWay): its slot is left empty */
   const otherWayOnly = (kind: string, dir: TrackDir) => { const only = SIMULATION.timetable.terminals.oneWay?.[kind]; return only !== undefined && only !== dir; };
+  /** A trip of a scheduled return (terminals.withdrawals) belongs to the yard its route ends at: the duty planner fills it with
+   * a withdrawing car and sends that car in there. A route that does not end at the yard's entry is a data error. */
+  const withdrawing = (trip: ServiceRequest, kind: string) => {
+    const yard = SIMULATION.timetable.terminals.withdrawals?.[kind];
+    if (yard === undefined) return;
+    const depot = depotIndex(topo, yard);
+    if (depot < 0 || entryStation(topo, depot, trip.dir) !== trip.to || !portalUsable(topo, depot, 'entry', trip.dir)) {
+      issues.push({ severity: 'error', code: 'UNASSIGNED', t: trip.stops[0].dep, text: `回库交路 ${kind} 的终点不是 ${yard} 的${DIRECTIONS[trip.dir].label}入段站` });
+      return;
+    }
+    trip.depot = depot;
+  };
   /** A named route stops with the published last train of its own terminal: its eastbound
    * origin may not leave after that station's last eastbound departure, its westbound
    * arrival may not come after its last westbound one (a minute of slack). Later slots
@@ -805,7 +817,7 @@ export function layoutService(ctx: PlanContext) {
       if (route) {
         const stops = atReference('DN', route[0], route[1], DN_REF, t);
         if (!precedesLast('DN', stops)) break;
-        addTrip('DN', 'big', route[0], route[1], stops, true);
+        withdrawing(addTrip('DN', 'big', route[0], route[1], stops, true), kind);
       } else if (kind === 'big' || kind === 'late') {
         const to = E;
         const stops = guard === 0 ? firstCurves.DN : atReference('DN', W, to, DN_REF, t);
@@ -813,19 +825,8 @@ export function layoutService(ctx: PlanContext) {
         addTrip('DN', kind, W, to, stops, true);
       } else {
         const stops = atReference('DN', CORE_W, CORE_E, DN_REF, t);
-        // End the eastbound short route at its far end, rather than letting
-        // another whole-core journey start at 20:55 (D72).
-        if (service.shortClose !== undefined && stops.at(-1)!.arr >= service.shortClose) {
-          // The train of the former short-route slot continues east from
-          // CORE_W to the airport; adding a new PXL origin would require an
-          // unrelated extra train at the west end during the withdrawal.
-          const extended = buildStops(ctx, 'DN', CORE_W, E, t, true, factorAt);
-          if (!precedesLast('DN', extended)) break;
-          addTrip('DN', 'big', CORE_W, E, extended, true);
-        } else {
-          if (!precedesLast('DN', stops)) break;
-          addTrip('DN', 'small', CORE_W, CORE_E, stops, true);
-        }
+        if (!precedesLast('DN', stops)) break;
+        addTrip('DN', 'small', CORE_W, CORE_E, stops, true);
       }
       idx++;
       t = nextSlot(t, 'DN');
@@ -925,7 +926,7 @@ export function layoutService(ctx: PlanContext) {
       if (route && !routeOpen('UP', route, routeStops!)) { route = undefined; routeStops = undefined; kind = 'big'; }
       if (route) {
         if (!precedesLast('UP', routeStops!)) break;
-        addTrip('UP', 'big', upFrom, route[0], routeStops!, true);
+        withdrawing(addTrip('UP', 'big', upFrom, route[0], routeStops!, true), kind);
       }
       if (kind === 'big') {
         const stops = atReference('UP', E, W, UP_REF, t);
@@ -1026,32 +1027,6 @@ export function layoutService(ctx: PlanContext) {
         break;
       }
       if (!added) break;
-    }
-  }
-
-  if (service.shortClose !== undefined) {
-    // The last two short-route duties finish carrying passengers: the final
-    // westbound one goes to 蟠祥路 and the eastbound one to 龙阳路 depot.
-    const distance = (trip: ServiceRequest) => Math.abs((trip.stops.find(stop => stop.st === CORE_E)?.dep ?? -Infinity) - service.shortClose!);
-    const closingSlot = trips.filter(t => t.dir === 'UP' && distance(t) <= 180).sort((a, b) => distance(a) - distance(b))[0];
-    if (closingSlot) {
-      const dep = service.shortClose;
-      closingSlot.locked = true;
-      closingSlot.kind = 'wd';
-      closingSlot.from = CORE_E;
-      closingSlot.to = W;
-      closingSlot.stops = buildStops(ctx, 'UP', CORE_E, W, dep, true, factorAt);
-    }
-    // The preceding short-route trains finish their trips and return at CORE_W;
-    // classify these as withdrawals once they overlap the closing window.
-    for (const t of trips) if (t.dir === 'UP' && t.kind === 'small' && t.stops.at(-1)!.arr > service.shortClose) t.kind = 'wd';
-    const dn = trips.filter(t => t.dir === 'DN' && t.from === CORE_W && t.kind === 'big'
-      && t.stops.find(s => s.st === INSERT_ORIGIN)!.arr >= service.carryingClose!.from
-      && t.stops.find(s => s.st === INSERT_ORIGIN)!.arr <= service.carryingClose!.to).at(0);
-    if (dn) {
-      dn.kind = 'wd';
-      dn.to = INSERT_ORIGIN;
-      dn.stops = buildStops(ctx, 'DN', CORE_W, INSERT_ORIGIN, dn.stops[0].dep, true, factorAt);
     }
   }
 
@@ -1253,6 +1228,8 @@ export interface ServiceRequest {
   locked?: boolean;
   stableBerth?: number;
   patrol?: boolean;
+  /** a scheduled return: the yard its car enters at the trip's end (terminals.withdrawals) */
+  depot?: number;
 }
 /** A proposed vehicle connection may wait only at an actual safe berth. */
 export function connectionChoice(topo: Topology, dayType: Plan['dayType'], a: Trip, d: Trip, candidates?: readonly number[]) {
@@ -1618,6 +1595,7 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
     }
     for (const chain of patrols) for (let k = 0; k + 1 < chain.length; k++) { drafts[chain[k]].next = chain[k + 1]; drafts[chain[k + 1]].prev = chain[k]; }
     const fixedEnds = new Map<number, number>(draftedEnds);
+    for (const request of requests) if (request.depot !== undefined) fixedEnds.set(request.id, request.depot);
     for (const [a, b, c, depot, returning] of fixedDraft.pairs) {
       // (b < 0: the arriving car turns into the fixed run itself)
       const into = b >= 0 ? b : c;

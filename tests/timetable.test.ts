@@ -391,8 +391,10 @@ describe('D79–D81 Gaode service distribution', () => {
     }
     expect(bad).toBeLessThanOrEqual(11);
   });
-  it('keeps the last GLL westbound short service at 20:55 and uses LYL for late carrying returns',()=>{
-    expect(s.plan.trips.some(t=>!t.cancelled&&t.revenue&&t.dir==='UP'&&t.from===22&&t.to===0&&t.stops[0].dep===20*3600+55*60)).toBe(true);
+  // Was: "keeps the last GLL westbound short service at 20:55". The 20:55 closing slot (shortClose) is gone: the short route
+  // ends near 20:30 (用户观察), after it the westbound stream is airport trains only (checked in D72 below); the late LYL
+  // carrying returns, the rest of this test, are unchanged.
+  it('uses LYL for late carrying returns',()=>{
     expect(s.plan.trips.filter(t=>!t.cancelled&&t.revenue&&t.dir==='DN'&&t.to===19&&t.stops.at(-1)!.arr>=22.5*3600&&t.stops.at(-1)!.arr<23.5*3600).length).toBeGreaterThanOrEqual(3);
     const returns=s.plan.trips.filter(t=>!t.cancelled&&t.revenue&&t.dir==='DN'&&t.to===19&&t.stops.at(-1)!.arr>=22.5*3600);
     for(const trip of returns) expect(s.plan.blocks[trip.block].end).toEqual({kind:'depot',depot:s.topo.depots.findIndex(yard=>yard.key==='LYD')});
@@ -439,18 +441,20 @@ describe('D72 timetable structure', () => {
       expect(Math.abs((times.at(-1)! - times[0]) / (times.length - 1) - 150)).toBeLessThan(1);
     }
   });
-  it('keeps short routes at 20:30, then closes them with passenger-carrying withdrawals', () => {
+  it('keeps short routes until about 20:30, then runs airport trains and scheduled withdrawals only', () => {
     const sim = make('weekday');
     const live = sim.plan.trips.filter(t => t.revenue && !t.cancelled);
     expect(live.some(t => t.from === 22 && t.to === 4 && t.stops[0].dep <= H(20, 30) && t.stops.at(-1)!.arr > H(20, 30))).toBe(true);
-    expect(live.filter(t => t.kind === 'small' && t.stops.at(-1)!.arr > H(21, 10))).toHaveLength(0);
+    // was: no short-route train arrives after 21:10 (the 20:55 shortClose relabelled the late ones 'wd'). The last short route
+    // now leaves 广兰路 at about 20:25–20:30 (用户观察) and reaches 淞虹路 about 21:18; none leaves after 20:40.
+    expect(live.filter(t => t.kind === 'small' && t.dir === 'UP' && t.stops[0].dep > H(20, 40))).toHaveLength(0);
+    expect(live.filter(t => t.kind === 'small' && t.stops.at(-1)!.arr > H(21, 30))).toHaveLength(0);
     // Retirement is distributed by daily homes rather than the old single
     // 20:55 portal-arrival anchor; the extended western stream is mixed.
     // D178: the 龙阳路 withdrawals are the first cars no later departure
     // needs, so they pass 淞虹路 from about 20:10
     for (const to of [19,28,30]) expect(live.some(t => t.dir === 'DN' && t.to === to
       && t.stops.some(s => s.st === 4 && s.dep >= H(20,0) && s.dep <= H(21,15)))).toBe(true);
-    expect(live.some(t => t.kind === 'wd' && t.dir === 'UP' && t.from === 22 && t.to === 0 && Math.abs(t.stops[0].dep - H(20, 55)) <= 180)).toBe(true);
     expect(dayPeriods('weekday').some(p => p.template === 'weekdayEvening')).toBe(false);
     expect(dayPeriods('weekend').find(p => p.from === H(21))?.template).toBe('weekdayEvening');
   });

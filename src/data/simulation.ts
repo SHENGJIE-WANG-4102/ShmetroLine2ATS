@@ -13,8 +13,6 @@ export interface ServiceData {
   peaks: Record<string, { DN?: number; UP?: number; upEnd?: number }>;
   overrides: (Period & { dir: TrackDir })[];
   openingSupplements: { from: number; to: number; headway: number; terminal: string }[];
-  shortClose?: number;
-  carryingClose?: { from: number; to: number };
   lateHeadway: number;
   standby: { from: number; need: number; to: number }[];
 }
@@ -67,6 +65,9 @@ export interface TimetableData {
      * 回库) runs DN only, a car pulled out at the far end (出库) runs UP only; the other direction leaves the slot empty.
      * Any other route runs back on its slot, from its far end, even one turning short of the westbound reference */
     oneWay?: Record<string, 'DN' | 'UP'>;
+    /** named routes that are scheduled returns to a yard (回库车次): route name → the yard (depot id) its car enters where the
+     * route ends in the direction it runs; the duty planner fills the trip with a withdrawing car and sends it home there */
+    withdrawals?: Record<string, string>;
     /** `overflowWithdrawal`: where a short-route arrival at the far core end with no turn slot runs on to (a depot entry or the line end) */
     core: [string, string]; insertOrigin?: string; overflowWithdrawal?: string; circulate: string[];
     /** the eastern line end balances its cars with the core by short and extended

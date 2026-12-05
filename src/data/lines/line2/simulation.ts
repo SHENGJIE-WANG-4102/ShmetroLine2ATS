@@ -6,6 +6,29 @@ import { SIMULATION_EXTRAS } from './simulationExtras';
 import { INSTRUCTOR_DATA } from './scenarios';
 import { OFFPEAK_SECTION_RUN_BANDS } from './running';
 const H = (h: number, m = 0) => h * 3600 + m * 60;
+/** 一个发车时隙一格：数字格是那一格的车次种类，其余开到机场 */
+const slots = (count: number, at: Record<number, string>) => Array.from({ length: count }, (_, k) => at[k] ?? 'big');
+// 工作日晚间回库车次（D270，用户决定 2026-12-06）：东行每 3'00" 一班，其中几班在龙阳路或远东大道终到、直接入段；
+// 下标是该班在淞虹路的发车时隙（19:46:45 起每 3'00"，21:05 起每 4'00"），注释写它过淞虹路的钟点。
+// 依据 docs/field/*：龙阳路回库约 20:30、20:42–45、20:54–21:01、21:12；远东大道约 19:56、20:48–55、21:07（±3 min；21:22 一班见 D270：改走龙阳路）。
+const RETURNS_EARLY = slots(27, {
+  4: 'returnYDD', // 19:58
+  15: 'returnLYL', // 20:31
+  19: 'returnLYL', // 20:43
+  21: 'returnYDD', // 20:49
+  23: 'returnLYL', // 20:55
+});
+const RETURNS_LATE = slots(6, {
+  0: 'returnYDD', // 21:08
+  1: 'returnLYL', // 21:12
+  4: 'returnLYL', // 21:24
+});
+// 西行（广兰路发车时隙，21:02 起每 4'00"）：浦东机场 20:34、20:57 发的两班在淞虹路终到入北翟路，其余开到蟠祥路。
+// 依据 docs/field/field-2026-11-13-12-04-pis.md 世纪大道西行 20:53–21:06 全部开往蟠祥路；10-21、10-26、11-13 龙阳路西行 21:02–21:19 同。
+const RETURNS_UP = slots(10, {
+  3: 'returnSHR', // 机场 20:34
+  9: 'returnSHR', // 机场 20:58
+});
 const TEMPLATES: Record<string, Template> = {
   weekdayAM: {
     id: 'weekdayAM', name: '工作日早高峰', desc: '大小交路交替：大—大—小，淞虹路—广兰路 2\'30"，外段平均 3\'45"',
@@ -33,6 +56,15 @@ const TEMPLATES: Record<string, Template> = {
     id: 'weekdayNight', name: '晚间大交路', desc: '21:00附近原小交路时隙改开机场车，3\'00"向末班8\'00"插值', // 【假设】
     pattern: ['big'], headway: 180,
   },
+  weekdayReturns: {
+    id: 'weekdayReturns', name: '晚间回库车次', desc: '东行 3\'00"，部分班次龙阳路、远东大道终到入段', pattern: RETURNS_EARLY, headway: 180,
+  },
+  weekdayReturnsTail: {
+    id: 'weekdayReturnsTail', name: '晚间回库车次（4 分间隔）', desc: '东行 4\'00"，部分班次龙阳路、远东大道终到入段', pattern: RETURNS_LATE, headway: 240,
+  },
+  weekdayUpReturns: {
+    id: 'weekdayUpReturns', name: '晚间西行回库车次', desc: '西行 4\'00"，机场发两班淞虹路终到入段', pattern: RETURNS_UP, headway: 240,
+  },
   weekend: {
     // D173：官方双休日08:30–20:30平均4'00"。
     id: 'weekend', name: '双休日/节假日', desc: '全天单一大交路，日间 4\'00"', pattern: ['big'], headway: 240,
@@ -56,7 +88,7 @@ const DAY_PERIODS: Record<DayType, Period[]> = {
     // cycle by 20:45. This band does not pre-position a second peak wave.
     { from: H(19, 30), to: H(19, 45), template: 'weekdayPMTail', label: '晚高峰延续' },
     { from: H(19, 45), to: H(20, 45), template: 'weekdayPMTail', headway: 165, headwayTo: 240, label: '晚高峰间隔渐长' },
-    { from: H(20, 45), to: H(20, 55), template: 'weekdayPMTail', headway: 240, label: '小交路收车前' },
+    { from: H(20, 45), to: H(20, 55), template: 'weekdayNight', headway: 240, label: '小交路收车后' },
     { from: H(20, 55), to: H(21), template: 'weekdayNight', headway: 240, headwayTo: 180, label: '机场车接替时隙' }, // 【假设】
     { from: H(21), to: H(21, 40), template: 'weekdayNight', headway: 240, label: '晚间大交路' }, // 【假设】
     { from: H(21, 40), to: H(28), template: 'firstLast', headway: 240, label: '末班/收车' },
@@ -134,7 +166,11 @@ const SERVICE_DATA: Record<DayType, ServiceData> = {
     overrides: [
       { dir: 'UP', from: H(18, 55), to: H(19, 25), template: 'weekdayNight', headway: 180, label: '西段退峰前三分钟连续大交路' }, // 【假设】由实拍S1/S2反推参考站波次
       // D173：10-16淞虹路东行PIS 20:55～21:07约3分钟（含两列淞虹路起机场车），21:07后3.6～4分钟；高德世纪公园3分钟至21:44。
-      { dir: 'DN', from: H(19, 45), to: H(21, 5), template: 'weekdayNight', headway: 180, label: '西段东行三分钟延续' },
+      { dir: 'DN', from: H(19, 45), to: H(21, 5), template: 'weekdayReturns', headway: 180, label: '西段东行三分钟延续' },
+      { dir: 'DN', from: H(21, 5), to: H(21, 28), template: 'weekdayReturnsTail', headway: 240, label: '东行四分钟回库延续' },
+      // 广兰路小交路末班约 20:30（用户观察）：晚高峰延续的 2:1 间隔渐长到此为止，之后西行全开机场车，间隔接着渐长到 4'00"
+      { dir: 'UP', from: H(20, 26), to: H(20, 45), template: 'weekdayNight', headway: 216, headwayTo: 240, label: '西行小交路收车后' },
+      { dir: 'UP', from: H(21), to: H(21, 40), template: 'weekdayUpReturns', headway: 240, label: '西行回库车次' },
       // D173：官方早高峰到10:00。高德9:45–10:45东行核心段与西段外段车数相当（北新泾17、虹桥2号航站楼18～19），
       // 即退峰时东行全开大交路、不再从淞虹路发小交路；起点取官方外段3'45"，渐变到平峰5'00"。
       { dir: 'DN', from: H(10), to: H(10, 40), template: 'weekdayOff', headway: 225, headwayTo: 300, label: '东行早高峰退出' },
@@ -148,8 +184,6 @@ const SERVICE_DATA: Record<DayType, ServiceData> = {
       { from: H(6, 30), to: H(6, 40), headway: 225, terminal: 'SHR' },
       { from: H(6, 40), to: H(7, 10), headway: 150, terminal: 'SHR' },
     ],
-    shortClose: H(20, 55),
-    carryingClose: { from: H(20, 50), to: H(21) },
     lateHeadway: 240,
     standby: [{ from: H(11, 30), need: H(16), to: H(20, 30) }],
   },
@@ -203,6 +237,10 @@ export const SIMULATION: SimulationData = {
     lastTrainRunGain: [{ from: 'YDD', to: 'HTS', s: 2 }],
     opening: OPENING, outerBandMargin: 1200, overlays: OVERLAY_PRESETS,
     terminals: {
+      // 回库车次：蟠祥路发车，龙阳路 / 远东大道终到，车直接入龙阳路段 / 川沙停车场（D270）
+      routes: { returnLYL: ['PXL', 'LYL'], returnYDD: ['PXL', 'YDD'], returnSHR: ['SHR', 'PDA'] },
+      oneWay: { returnLYL: 'DN', returnYDD: 'DN', returnSHR: 'UP' },
+      withdrawals: { returnLYL: 'LYD', returnYDD: 'CSD', returnSHR: 'BZL' },
       core: ['SHR', 'GLL'], insertOrigin: 'LYL', overflowWithdrawal: 'PDA', // D268：原为 YDD（经川沙收车），晚间川沙一边收车一边出段，改走到线路尽头
       // 用户决定（2026-11-08/11-10）：东端靠截短、延伸交路配平车，不在远东大道站台换端出入段
       balanceRoutes: true,
