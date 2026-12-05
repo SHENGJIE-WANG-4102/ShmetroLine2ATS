@@ -67,7 +67,9 @@ export interface DutyInput {
 
 /** cars each depot sent out and took back; `lent`: cars a probe borrowed
  * (depot, departure time); `spare`: per depot, the cars it never used all day */
-export interface DutyLedger { exits: number[]; returns: number[]; homeless: number[]; lent: { depot: number; at: number }[]; spare: number[]; leads: (LeadBooking & { car?: number })[] }
+export interface DutyLedger { exits: number[]; returns: number[]; homeless: number[]; lent: { depot: number; at: number }[]; spare: number[]; leads: (LeadBooking & { car?: number })[];
+  /** D268: cars a depot was still owed at night while a car found no way home (depot, that car's arrival) */
+  short: { depot: number; at: number }[] }
 
 /** a spare car positioned to another station's departure has left at most this before (s) */
 const POSITION_SPAN = 2 * 3600;
@@ -766,7 +768,12 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (block.end.kind === 'none') issues.push({ severity: 'error', code: 'UNASSIGNED', t: arr(trips[block.trips.at(-1)!]), text: `车底终点 ${STATIONS[trips[block.trips.at(-1)!].to].name} 无回段或存车` });
     blocks.push(block);
   }
+  // D268: a car left without a home while a depot is still owed cars: that depot is short at night. The
+  // off-peak rebalancing below (`deliver`) can bring it one by day, so a yard the night's cars reach is owed one more
+  const firstHomeless = Math.min(...homeless.map(id => arr(trips[id])));
+  const short = homeless.length ? depots.flatMap(y => Array.from({ length: Math.max(0, due(y)) }, () => ({ depot: y.depot, at: firstHomeless }))) : [];
   const ledger: DutyLedger = {
+    short,
     exits: topo.depots.map((_, d) => exits.filter(x => x.yard === d).length),
     returns: topo.depots.map((_, d) => blocks.filter(b => b.end.kind === 'depot' && b.end.depot === d).length),
     homeless, lent, leads: input.borrow ? mv.leadMoves().map(b => ({ ...b, car: b.trip === undefined ? undefined : carOf(b.trip) })) : [],

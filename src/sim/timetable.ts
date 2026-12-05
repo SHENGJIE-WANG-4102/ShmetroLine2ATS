@@ -1627,7 +1627,8 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
   // for another plan. With the usual stock no departure fails, nothing is
   // borrowed and the first pass is the plain one.
   const solve = () => {
-    let pass = draft(undefined, { borrow: true });
+    const probe = draft(undefined, { borrow: true });
+    let pass = probe;
     const lent = pass.ledger.lent;
     const rebalance = lent.length ? { deliver: lent.map(l => ({ depot: l.depot, before: l.at })), donors: pass.ledger.spare, reference: pass.ledger.leads } : {};
     if (lent.length) pass = draft(undefined, rebalance);
@@ -1636,6 +1637,10 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
     // lending; a car with no room nearby runs home empty after the service).
     const homeFirst = pass.ledger.homeless.length ? new Set(pass.ledger.homeless) : undefined;
     if (homeFirst) pass = draft(homeFirst, rebalance);
+    // D268: a depot still short at night (its only ways in were full) receives a car off-peak the same way,
+    // from a yard that never used all its cars: that yard is then owed the night car instead
+    if (pass.ledger.short.length) pass = draft(homeFirst, { deliver: [...(rebalance.deliver ?? []), ...pass.ledger.short.map(s => ({ depot: s.depot, before: s.at }))],
+      donors: rebalance.donors ?? probe.ledger.spare, reference: rebalance.reference ?? probe.ledger.leads });
     return pass;
   };
   return finish(solve());
