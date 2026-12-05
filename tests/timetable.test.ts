@@ -618,7 +618,9 @@ describe('timetable validator', () => {
   it('flags a turnback shorter than the minimum', () => {
     const sim = new Sim({ dayType: 'weekday', dateLabel: 'test', startTime: 4 * 3600, seed: 1 });
     const plan = sim.plan;
-    const b = plan.blocks.find((x) => x.trips.length >= 2 && plan.trips[x.trips[0]].revenue && plan.trips[x.trips[1]].revenue)!;
+    // a turnback with real slack: moving a gap that is already under 30 s later would not shorten it
+    const b = plan.blocks.find((x) => x.trips.length >= 2 && plan.trips[x.trips[0]].revenue && plan.trips[x.trips[1]].revenue
+      && plan.trips[x.trips[1]].stops[0].dep - plan.trips[x.trips[0]].stops.at(-1)!.arr > 60)!;
     const a = plan.trips[b.trips[0]], d = plan.trips[b.trips[1]];
     const shift = d.stops[0].dep - a.stops[a.stops.length - 1].arr - 30;
     for (const s of d.stops) { s.arr -= shift; s.dep -= shift; }
