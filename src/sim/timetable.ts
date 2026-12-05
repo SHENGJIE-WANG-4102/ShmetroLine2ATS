@@ -309,8 +309,10 @@ export function buildStops(ctx: PlanContext, dir: TrackDir, from: number, to: nu
     const prevStops = stops[k - 1].stop;
     const isLast = k === sts.length - 1;
     const stopHere = stationOpened(st) && (isLast || (stopsAt ? stopsAt(st) : revenue));
-    const { level: runLevel, allowanceS } = prevStops && stopHere
-      ? plannedRunProfile(ctx.dayType, t, prev, st) : plannedRunProfile(ctx.dayType, t);
+    // D268: the clock's run level pads published times; a move with no passengers has none to
+    // keep and runs at the basic level
+    const { level: runLevel, allowanceS } = !revenue ? { level: 1, allowanceS: OPERATIONS.sectionRunAllowanceS }
+      : prevStops && stopHere ? plannedRunProfile(ctx.dayType, t, prev, st) : plannedRunProfile(ctx.dayType, t);
     stops[k - 1].runLevel = runLevel;
     const rt = runLevel === 1 ? ctx.rt : ctx.rt.byLevel?.[runLevel] ?? ctx.rt;
     const pass = dir === 'DN' ? rt.passDn : rt.passUp;

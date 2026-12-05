@@ -247,9 +247,25 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     const built = buildStops(ctx, dir, from, to, start, true, factor);
     const carrying = opened(built, dir);
     if (carrying.carrying) {
-      // 【假设】D178: past the last service of its direction a move boards nobody
-      for (const p of carrying.stops) if (p.dep > (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6) p.noBoard = true;
-      return { stops: carrying.stops, revenue: carrying.stops.slice(0, -1).some(p => p.stop && !p.noBoard) };
+      // 【假设】D178: past the last service of its direction a move boards nobody. D268: from the
+      // first station it reaches after that last service it calls nowhere more (a closed line is
+      // passed, not served), so its times are built again with those stations passed
+      const closed = (stops: PlanStop[]) => stops.findIndex((p, i) => i > 0 && p.dep > (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6);
+      let stops = carrying.stops;
+      for (let cut = closed(stops); cut > 0 && cut < stops.length - 1;) {
+        const calls = new Set(stops.slice(0, cut).map(p => p.st));
+        const rebuilt = opened(buildStops(ctx, dir, from, to, start, true, factor, st => calls.has(st)), dir).stops;
+        // a station passed before its last service has gone keeps its call: cut later and build again
+        const early = rebuilt.findIndex((p, i) => i >= cut && i < rebuilt.length - 1 && p.dep <= (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6);
+        if (early < 0) { stops = rebuilt; break; }
+        cut = early + 1;
+      }
+      for (const p of stops) if (p.dep > (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6) p.noBoard = true;
+      if (stops.slice(0, -1).some(p => p.stop && !p.noBoard)) return { stops, revenue: true };
+      // boarding nobody anywhere: an empty run, passing every station
+      const empty = buildStops(ctx, dir, from, to, start, false, 1);
+      empty[0].stop = false;
+      return { stops: empty, revenue: false };
     }
     const empty = buildStops(ctx, dir, from, to, start, false, 1);
     if (passesOpenStation(empty, dir, openers)) return null;

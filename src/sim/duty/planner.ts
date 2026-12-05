@@ -521,7 +521,10 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   // matched yard (each yard ends the day at its own count), and only after
   // that may it go to a yard already full.
   const retire = (car: Car, order: Yard[], first?: Yard): Yard | undefined => {
-    const owed = first ? order.filter(y => y !== first && due(y) > 0) : [];
+    // (D268: a yard owed only the cars matched to it still to come is not owed this one: one of them
+    // may have no other way home)
+    const free = (y: Yard) => due(y) - [...matched].filter(([c, m]) => m === y && c !== car && c.trip.next === undefined && !endOf.has(c.trip.id)).length;
+    const owed = first ? order.filter(y => y !== first && due(y) > 0 && free(y) > 0) : [];
     let yard = (first && whole(car, [first])) ?? (owed.length ? whole(car, owed) : undefined);
     if (!yard && first && trimEnd(car, first)) return first;
     yard ??= whole(car, first ? order.filter(y => y !== first && !owed.includes(y)) : order);
@@ -684,7 +687,11 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     // car: an early one still runs in service, a late one runs empty, so of
     // two cars the earlier takes the farther yard.
     const costs = rest.map(car => {
-      const late = 1 + arr(car.trip) / 86400;
+      // D268: after the last service a car runs home empty and the night's cars share the few
+      // ways home a natural-direction yard has; a way costs much more then, so the cars still
+      // in service take the far yards
+      const closed = Math.max(lastService[slot(car.station, 'UP')] ?? Infinity, lastService[slot(car.station, 'DN')] ?? Infinity);
+      const late = (1 + arr(car.trip) / 86400) * (arr(car.trip) + 1e-6 >= closed ? 4 : 1);
       const atEntry = (y: Yard): Car => ({ ...car, station: entryStation(topo, y.depot, car.trip.dir) });
       const whole = depots.map(y => directReturn(car, y) ? homeS(atEntry(y), y) * late : home(car, y) ? homeS(car, y) * late : undefined);
       return whole.some(c => c !== undefined) ? whole : depots.map(y => trimEnd(car, y) ? homeS(car, y) * late : undefined);
@@ -696,6 +703,17 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (dutyDebugOn()) rest.forEach((car, i) => dutyDebug.push(`match ${fmt(arr(car.trip))} ${STATIONS[car.station].id} ${car.trip.dir} → ${pick[i] < 0 ? '-' : depots[pick[i]].name} costs ${depots.map((y, k) => `${y.name}:${costs[i][k]?.toFixed(0) ?? '-'}`).join(' ')} slots ${slots.join(',')}`));
   };
   rematch(homing);
+  // D268: the cars go home in the order they reach their yard's entry, the resource they share:
+  // a car that turns at an intermediate station after the cars from the line end were fitted would
+  // find their run home filling its only path (they can stand at the line end, it cannot)
+  // (a car whose run passes its yard's entry its own way is cut there: it reaches the entry on that run)
+  const reachAt = (car: Car) => {
+    const y = matched.get(car) ?? nearest(car), en = entryStation(topo, y.depot, car.trip.dir);
+    const pass = portalUsable(topo, y.depot, 'entry', car.trip.dir) ? car.trip.stops.find(p => p.st === en) : undefined;
+    return pass ? pass.arr : arr(car.trip) + homeS(car, y);
+  };
+  const reach = new Map(homing.map(car => [car, reachAt(car)]));
+  homing.sort((a, b) => reach.get(a)! - reach.get(b)!);
   for (const [i, car] of homing.entries()) {
     const own = nearest(car);
     later.set(own.id, later.get(own.id)! - 1);
