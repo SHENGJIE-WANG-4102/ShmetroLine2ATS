@@ -391,7 +391,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   const trimTo = (car: Car, want: Want): boolean => {
     const a = car.trip, d = want.trip, P = want.station;
     const i = a.stops.findIndex((p, k) => k > 0 && k < a.stops.length - 1 && p.st === P);
-    if (i < 0 || locked.has(a.id) || locked.has(d.id) || !releasable(a.id) || !outerCut(a.dir, P, false) || !keepsCalls(a, P)) return false;
+    if (i < 0 || locked.has(a.id) || locked.has(d.id) || !releasable(a.id) || !outerCut(a.dir, P, false) || keepsThrough(a) || !keepsCalls(a, P)) return false;
     const to = a.to, stops = a.stops;
     a.to = P;
     a.stops = stops.slice(0, i + 1).map(p => ({ ...p }));
