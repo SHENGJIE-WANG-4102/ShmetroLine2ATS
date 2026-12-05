@@ -782,9 +782,9 @@ D178 提交后 9 种子压测：6 过 3 红（106、107、109），都是第二�
   - 回库在夜间天窗前（`POSSESSIONS.nightFrom` 00:50）：末班车到终点的时间由官方首末班定，回库路程（浦东机场到北翟路约 77 min，空车逐站停靠）定下来后，晚于 00:50 的列在下面「没做完」。
 - **公共文件**：`src/data/types.ts`（`OPERATIONS` 字段）、`src/sim/timetable.ts`、`src/sim/duty/moves.ts`、`src/sim/duty/planner.ts`。11、14 号线数据没有开 `naturalDepotMoves`，`portalUsable` 对它们恒为真，`depotMoveGapS` 缺省 0。别的线的运行图变化：14 号线两种日型的 plan-hash 与改前一致；11 号线周末一致，工作日多 1 趟空车（`lastService` 不再算定点班车，11 号线也有 `extra` 车次），validate-plan 0 问题。
 - **没做完**（如实记录，不放宽检查）：
-  - 工作日晚高峰同一车场的出段和回段仍有交错：北翟路 17:20–17:38 出段与 17:39 回段、川沙 18:44–19:26 的回段与 19:01–19:21 的出段（20 min 窗内共 25 对）。周末与工作日 17:00 前没有。排图是贪心的，回段先排、出段后排时 `exitClear` 不看回段窗口；强行双向检查会让工作日排不下（试过 3 min 起就有无车可供的车次和库存不平衡）。要彻底做需要改成先定每个车场的出段 / 回段时段再排车，另开。
-  - 回库晚于 00:50 夜间天窗：工作日 6 列（北翟路 0066 +3.9 min、0068 +8.4；龙阳路 0055 +1.0、0057 +5.0、0059 +13.6；川沙 0049 +18.3），周末 5 列（北翟路 0034 +7.4、0036 +17.5；龙阳路 0033 +2.1、0035 +10.1、0037 +17.7）。原因：末班车到蟠祥路最晚 00:05、到浦东机场 23:32，空车回库按逐站停靠计（D166 把「开业后的站」都当作不能越行的站），蟠祥路到龙阳路约 55 min、到川沙约 63 min，浦东机场到北翟路约 77 min。车次、起终点、时刻都没动。改法：给站加「当日末班后已关站」判据，空车关站后越站通过（试过，回库提前 20–30 min，但工作日会有 1 列广兰路 23:44 到达的 3021 次排不进回库，且 11、14 号线 plan-hash 变），留给下一轮。
-  - 高德不合格格数（工作日 7 → 19，已由下面「晚间回北翟路的三种走法」解决，现工作日 6）。**周末没过：主线 `fe309e4` 29 格，本条 32 格**（总偏差 178 → 186）。多出来的在早上 06:00–08:00 上行：蟠祥路早上东行的始发车原先由北翟路反向出段供车，现在北翟路只能向东出段，改由龙阳路、川沙的车向西载客开过去（周末早上龙阳路→蟠祥路载客出段 4 → 17 趟、远东大道→蟠祥路 5 趟），高德上没有这么多西行车。试过让所有出段走行也「只在需要一列车的地方上客」：上行好了，但北翟路向东出段的车也不上客了，下行早上反而缺车（周末 35 格），撤回。要做需要分清出段走行在哪个方向算服务车，另开。
+  - 工作日晚高峰同一车场的出段和回段仍有交错（2026-12-05 收尾后的数）：北翟路 17:39、20:46 各一次回段夹在出段之间（与 17:20–17:56、20:54 的出段相距不到 20 min，共 8 对），川沙 18:44、19:26、19:35、19:44、20:06 五次回段与 17:25–20:46 的出段交错（20 对），龙阳路没有；周末三个车场都没有。根因：这些车是上一轮没回成家的车（`homeFirst`），本轮在出段排好之前先用 `trimEnd` 在途经站截短回库（`mv.early` 放开库容检查），出段后排，`exitClear` 不看回段窗口。试过：（a）`exitClear` 也查回段窗口（全部 / 只查已定的回段）：交错归零，但出车被挤掉，工作日 43–46 个问题（无车可供、各车场库存失衡）；（b）`homeFirst` 的车占着的入口窗口在排出段后再查间隔（`home` 里 `holdClear`）：交错 8 → 7 对，高德工作日 6 → 8 格，撤回。要做需要先定每个车场的出段 / 回段时段再排车，或让这些车改走全程再夜里回库而不截短（会再次没有家），另开。
+  - 回库晚于 00:50 夜间天窗：上面的 6 + 5 列已不成立（「晚间回北翟路的三种走法」之后）。2026-12-05 复查：两种日型到库站的最晚到达时刻 00:46（龙阳路 0047 / 0049 次，蟠祥路→龙阳路空车），库存事件时刻（到达 + `DEPOT_ENTRY_CLEAR` 5 min）最晚 00:51，北翟路最晚 00:37 到、川沙 00:01 到。没有晚于 00:50 到达的回库；`POSSESSIONS.nightFrom` 只约束运行中的调车（`timetable.ts` fitMove），排图里没有这条硬限，不加（11、14 号线 nightFrom 是 24:00，加了会改它们）。
+  - 高德不合格格数（工作日 7 → 19，已由下面「晚间回北翟路的三种走法」解决，现工作日 6）。**周末（2026-12-05 收尾后）：主线 `fe309e4` 29 格，本条之前 32 格，现 29 格**（总偏差 178 → 177）。做法见下面「出段走行上不上客」。
   - ~~`tests/standby-relay.test.ts`「morning cars keep running (D263)」工作日红 1 例~~：已由下面「早高峰没活的车在途经站折返」解决。
 - **测试预期变化**：
   - `tests/duty-balance.test.ts`：`portalReversal` 的两条按站台钟点放行的断言（早出段可用、夜间进段可用）→ 改成「`naturalDepotMoves` 下反向出入口不可用、其余可用」；「列表里的站台换端只在回退时段」→ 「没有任何出入段用反向出入口」；`emptyLegs` 空车腿断言删除（数据已删）；新增「同一车场出段与回段相隔 `depotMoveGapS`」（周末全天、工作日 17:00 前）。
@@ -796,9 +796,9 @@ D178 提交后 9 种子压测：6 过 3 红（106、107、109），都是第二�
 - **晚间回北翟路的三种走法（用户决定，2026-12-05：「怎么顺怎么来」）**：北翟路只收到淞虹路的上行车，晚上回库的车有三种来法，由规则按顺序挑，不按车次写特例：
   1. **截断往蟠祥路的服务车**（最优先）：`depotReturns` 的 `service.withinOfficial`（2 号线北翟路开）让这条车流在蟠祥路的到达间隔除了「所跨原图最大间隔 × `intervalMultiplier`」，还可以放宽到官方间隔（`officialEndInterval`，20:30 后上限 600 s），不超过其中较大者（`planner.ts` `keepsThrough`）；最后一班不截。
   2. **带客的回段车**：回段的车只在「需要一列车」的地方上客：该站该方向基础服务的上客班次相邻间隔大于官方间隔（`officialIntervalAt`），或在高峰外层大小交路里（D178，它算多开一列）。
-  3. **不上客的回段车**：其余地方它走在服务车之间，照服务车的节奏逐站停靠（不是不停站的空车：不停站会追上前车），不载客（`noBoard`，行程 `revenue=false`）；晚间高德没有这些多出来的班次。开关是数据 `OPERATIONS.homeMovesBoardWhereWanted`（2 号线开，11、14 号线不开），实现在 `duty/moves.ts` `wanted` / `buildMove`（只对 `homeBy` 里的回库走法生效，缓存键含该开关）。
+  3. **不上客的回段车**：其余地方它走在服务车之间，照服务车的节奏逐站停靠（不是不停站的空车：不停站会追上前车），不载客（`noBoard`，行程 `revenue=false`）；晚间高德没有这些多出来的班次。开关是数据 `OPERATIONS.positioningBoardsWhereWanted`（原名 `homeMovesBoardWhereWanted`）（2 号线开，11、14 号线不开），实现在 `duty/moves.ts` `wanted` / `buildMove`（只对 `homeBy` 里的回库走法生效，缓存键含该开关）。
   同时修了回库匹配本身（`duty/planner.ts` `rematch`，对所有线路生效）：（a）每条「在车场入口截断」的配对，按车到入口的先后顺序在已假定截断的前提下再验一遍（`assumedCut`，`gapWithout` / `coreMayDrop` 都看它），验不过就改成不截断的走法或截断走法再配；（b）没有配上的车、或没走配好车场的车回库后，剩下的车重新配（原先只有配好的车走岔了才重配，没配上的车悄悄占了别的车场的名额，晚上最后一列车就没地方去）；（c）`reachAt`、`lateOf` 提到 `rematch` 前面共用。两种日型 validate-plan 0 问题；高德不合格格 工作日 7 → 6、周末 42 → 32（改前基线 `fe309e4`：工作日 7）。
-  - 公共文件：`src/data/types.ts`（`homeMovesBoardWhereWanted`、`depotReturns.service.withinOfficial`）、`src/sim/duty/moves.ts`、`src/sim/duty/planner.ts`。别的线：11 号线工作日回库匹配多 1 趟空车（119 对 118，其余各类趟数相同），周末与 14 号线两种日型趟数、分类相同；validate-plan 0 问题（14 号线工作日 2 个老问题不变）。
+  - 公共文件：`src/data/types.ts`（`positioningBoardsWhereWanted`、`depotReturns.service.withinOfficial`）、`src/sim/duty/moves.ts`、`src/sim/duty/planner.ts`。别的线：11 号线工作日回库匹配多 1 趟空车（119 对 118，其余各类趟数相同），周末与 14 号线两种日型趟数、分类相同；validate-plan 0 问题（14 号线工作日 2 个老问题不变）。
   - **以后要「首班前 / 末班后允许少量反向出入库」的第二种模式**：`naturalDepotMoves` 与 `portalUsable` 已是数据开关；另开一个时间窗数据（允许反向出入的时段）即可，这里没有实现。
 - **夜里车场收满、假日返程、早高峰多出来的车**（2026-12-05 补，同一条决定的收尾）：
   - **车场收满时次日早上多出一列**（`DutyInput.sendMore`、`DutyLedger.over`，`planner.ts`；取代当天早些时候「白天平峰调剂补一列」的做法）：夜里一列车只有一个车场可回、而那个车场满了（每个车场收回自己发出去的数），记在那个车场的 `over` 上；下一遍排图那个车场早上多出这么多列，离它出段站最近、同方向出段的车场少出这么多列。「最近可回的车场」按不计容量时能走到的最近车场算（`overfilled`，`mv.early` 关掉容量检查）。`timetable.ts` `solve()` 跨轮累计 `over`，直到没有家可回的车不再减少为止（周末假日返程场景要三轮：川沙 +2 后又有 1 列）。
@@ -811,4 +811,14 @@ D178 提交后 9 种子压测：6 过 3 红（106、107、109），都是第二�
   - `tests/timetable.test.ts`「keeps the airport service running through withdrawal」：原期望末班前机场到北翟路的回库腿一律带客 → 允许不带客，但每个停靠站前后服务班次间隔不超过官方间隔（三种走法第 3 条）。
   - `tests/timetable.test.ts`「rejects an early feeder that traps an earlier departure on the single GLL turnback platform」：选例条件「车底第一趟开到广兰路」→「车底第一趟就是进折返的那趟」。新图里第一趟是远东大道到广兰路的空车、之后才是进折返的 2003 次，平移那趟空车不会挤进折返，测不到要测的东西；改后仍是同一个断言（TAIL_ORDER）。
   - 仍红、主线 `fe309e4` 上同样红：`tests/timetable.test.ts`「D73 最后三班」「live extras … engineering work」，`tests/core.test.ts` 路线救援 4 例、paper-based 2 例。
+- **出段走行上不上客**（2026-12-05 收尾，高德周末 32 → 29，工作日 6 不变）：
+  - 龙阳路、川沙的车只能向西出段、到蟠祥路折返再向东开，这一段只是把车送到位，不是自己方向上的服务（数据 `OPERATIONS.positioningExits: ['LYD', 'CSD']`，2 号线开，11、14 号线没有）；这样的出段和回库走法一样，只在需要一列车的地方上客（`duty/moves.ts` `feed` 里置 `positioning`，`wanted` 判）。北翟路向东出段的车是东行的服务车，照常上客。
+  - `wanted` 的判法改了两处（对 `positioningBoardsWhereWanted` 的回库走法也生效）：（a）不再是「前后两个上客班次相距大于官方间隔就上客」，而是「前一个上客班次（基础服务或前面已定的这类走行）距它大于官方平均间隔才上客」，所以一串每 5 min 一列的出段只有每隔一列上客；已定的走行并进该站的班次序列（`joinStream`，缓存 `builtWanted` 随之清空）；（b）官方间隔取区间的中点（`officialIntervalAt(…, mean)`），不是上限：上限 → 周末 30 格，下限 → 周末 41 格、工作日 9 格，中点 → 周末 29、工作日 6。
+  - 【假设】三个车场分开处理的依据：三个车场都按「只在需要处上客」排，周末 35 格（东行 07:00–08:00 高德每 15 分钟 4 列，靠北翟路向东出段的车上客才对得上）；只龙阳路、川沙这样排，29 格。能推翻的证据：实拍北翟路早上向东出段的车厢里没有客，或龙阳路 / 川沙向西出段的车厢里有客。区间中点同样是按高德数量选的（上面三个值的比较），不是实测。
+  - 两种日型 validate-plan 0 问题（工作日 689 趟 72 车、周末 560 趟 57 车，与改前相同趟数、车数）；`firstlast.ts` 不变；11、14 号线两种日型 plan-hash 与改前一致（14 号线工作日 2 个老问题不变）。
+  - 公共文件：`src/data/types.ts`（`positioningExits`、`positioningBoardsWhereWanted` 注释）、`src/sim/duty/moves.ts`（`positioning` 取代 `homing`，`joinStream`、`wanted`）、`src/sim/timetable.ts`（`officialIntervalAt` 加 `mean` 参数）。`homeMovesBoardWhereWanted` 改名 `positioningBoardsWhereWanted`（语义扩到出段走行，11、14 号线不开）。
+- **测试预期变化（收尾）**：
+  - `tests/timetable.test.ts`「keeps the airport service running through withdrawal…」：原期望机场回北翟路的空车每个停靠站前后的服务班次相距不超过官方间隔（上限）；现在期望该站前一个服务上客班次距它不超过官方平均间隔（区间中点），原因是 `wanted` 改成按前一个班次判（见上「出段走行上不上客」）。
+  - `tests/duty-balance.test.ts` 新增「positioning exit boards only where no service train called within the published average interval before it」（只查周末：工作日早上有同类型的草稿开行车，成图后分不出来）。
+  - 仍红、改前同样红：`tests/timetable.test.ts`「D73 最后三班」（蟠祥路到浦东机场末班晚官方 73 s）。
 - **验证**：见 `work/reverse-depot/implement-report.md`、`work/reverse-depot/balance-report.md`。

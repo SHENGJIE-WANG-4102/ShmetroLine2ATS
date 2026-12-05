@@ -1740,11 +1740,12 @@ export function officialPeriodAt(dayType: DayType, t: number) {
   const clock = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 3600 + m * 60; };
   return rows.find(r => r.from && r.to && t >= clock(r.from) && t < clock(r.to)) ?? rows.find(r => !r.from);
 }
-export function officialIntervalAt(dayType: DayType, st: number, t: number): number | undefined {
+/** `mean`: a range's midpoint instead of its upper bound */
+export function officialIntervalAt(dayType: DayType, st: number, t: number, mean = false): number | undefined {
   const row = officialPeriodAt(dayType, t);
   const at = (n: string) => STATIONS.findIndex(x => x.name === n);
   const h = row?.sections.find(([a, b]) => Math.min(at(a), at(b)) <= st && st <= Math.max(at(a), at(b)))?.[2];
-  return h === undefined ? undefined : typeof h === 'number' ? h : h[1];
+  return h === undefined ? undefined : typeof h === 'number' ? h : mean ? (h[0] + h[1]) / 2 : h[1];
 }
 
 /** official first departure per station and direction (s), parsed once */

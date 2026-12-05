@@ -305,10 +305,13 @@ export interface CoreLineData {
     /** A depot's exits and returns do not run at the same time (边出边回): the windows of the two kinds on one
      * depot keep at least this apart (s). Absent: they may overlap as the leads allow. */
     depotMoveGapS?: number;
-    /** A move taking a car home boards passengers only where a train is wanted (the service calls around it are further
-     * apart than the published interval, or a peak's outer alternation needs one more); elsewhere it runs among the
-     * service trains without boarding anybody. Absent: it boards wherever a station is open. */
-    homeMovesBoardWhereWanted?: boolean;
+    /** A move taking a car home boards passengers only where a train is wanted (none called there within the published
+     * average interval before it, a range's midpoint; a peak's outer alternation needs one more); elsewhere it runs among
+     * the service trains without boarding anybody. Absent: it boards wherever a station is open. */
+    positioningBoardsWhereWanted?: boolean;
+    /** Depot keys whose cars, taken out to turn at a line end and run the other way, only position there: the move
+     * out boards only where a train is wanted, as a move home does (the other depots' exits are the service itself). */
+    positioningExits?: readonly string[];
     /** No car enters a depot before this clock (end of the morning peak): cars that pulled out keep
      * working through the peak; balancing moves wait for the day or the night. */
     noDepotReturnBefore?: string;

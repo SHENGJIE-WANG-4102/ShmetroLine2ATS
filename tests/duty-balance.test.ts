@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/engine';
 import type { DayType, Trip } from '../src/sim/model';
-import { entryStation, exitStation, portalUsable, turnbackAt, noDepotReturnBefore, validatePlan, depotLedger, CORE_W, CORE_E } from '../src/sim/timetable';
+import { entryStation, exitStation, portalUsable, turnbackAt, noDepotReturnBefore, validatePlan, depotLedger, CORE_W, CORE_E, dayPeriods, inOuterAlternation, officialIntervalAt } from '../src/sim/timetable';
 import { between } from '../src/sim/topologyOrder';
 import { OPERATIONS, STATIONS } from '../src/data/current';
 
@@ -123,6 +123,28 @@ describe.each(['weekday', 'weekend'] as DayType[])('duty balance in the %s plan'
       const back = blocks.filter(x => x.b.end.kind === 'depot' && x.b.end.depot === d.id).map(x => x.trips.at(-1)!.stops.at(-1)!.arr);
       for (const o of out) for (const i of back) if (Math.abs(o - i) < gap && Math.max(o, i) < until) bad.push(`${d.key} out ${clock(o)} / in ${clock(i)}`);
     }
+    expect(bad).toEqual([]);
+  });
+
+  // (the weekday morning also has drafted opening trains of the same kind out of these yards, which a plan cannot tell
+  // from fitted exits: only the weekend is checked)
+  it.runIf(dayType === 'weekend')('a positioning exit boards only where no service train called within the published average interval before it (D268)', () => {
+    const exits = new Set(OPERATIONS.positioningExits);
+    expect(exits.size).toBeGreaterThan(0);
+    const service = plan.trips.filter(t => t.revenue && !t.cancelled && !['ins', 'wd', 'empty', 'adj', 'extra'].includes(t.kind));
+    const periods = dayPeriods(dayType), bad: string[] = [];
+    let boarding = 0;
+    for (const { b, trips } of blocks) {
+      if (b.start.kind !== 'depot' || !exits.has(topo.depots[b.start.depot].key) || trips.length < 2 || trips[0].dir === trips[1].dir || !['ins', 'wd', 'empty', 'adj'].includes(trips[0].kind)) continue;
+      for (const p of trips[0].stops.slice(0, -1).filter(p => p.stop && !p.noBoard)) {
+        boarding++;
+        const interval = officialIntervalAt(dayType, p.st, p.dep, true);
+        if (interval === undefined || inOuterAlternation(periods, p.dep)) continue;
+        const before = Math.max(-Infinity, ...service.filter(t => t.dir === trips[0].dir).flatMap(t => t.stops.slice(0, -1).filter(q => q.st === p.st && q.stop && !q.noBoard && q.dep <= p.dep).map(q => q.dep)));
+        if (p.dep - before <= interval + 1e-6) bad.push(`${trips[0].no} ${STATIONS[p.st].id} ${clock(p.dep)}`);
+      }
+    }
+    expect(boarding).toBeGreaterThan(0);
     expect(bad).toEqual([]);
   });
 

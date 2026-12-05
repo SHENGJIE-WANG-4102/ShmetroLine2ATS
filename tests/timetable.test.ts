@@ -207,15 +207,15 @@ describe('daily depot homes', () => {
       };
       expect(departures(sim)).toEqual(departures(direct));
       // an airport→yard leg runs in service, unless it follows the direction's last train (D178【假设】: such a
-      // move boards nobody) or the service calls around each of its calls are no further apart than the
-      // published interval (D268: OPERATIONS.homeMovesBoardWhereWanted, it boards nobody there)
+      // move boards nobody) or the last service call before each of its calls is no further back than the published
+      // average interval (a range's midpoint; D268: OPERATIONS.positioningBoardsWhereWanted, it boards nobody there)
       const lastUp = Math.max(...direct.plan.trips.filter(t => t.revenue && !t.cancelled && t.dir === 'UP' && t.from === airport
         && !['ins', 'wd', 'empty', 'adj'].includes(t.kind)).map(t => t.stops[0].dep));
       const serviceCalls = (st: number) => direct.plan.trips.filter(t => t.revenue && !t.cancelled && t.dir === 'UP' && !['ins', 'wd', 'empty', 'adj'].includes(t.kind))
         .flatMap(t => t.stops.slice(0, -1).filter(p => p.st === st && p.stop && !p.noBoard).map(p => p.dep)).sort((a, b) => a - b);
       const unwanted = (p: { st: number; dep: number }) => {
-        const calls = serviceCalls(p.st), next = calls.findIndex(at => at > p.dep), interval = officialIntervalAt('weekday', p.st, p.dep);
-        return interval !== undefined && next > 0 && calls[next] - calls[next - 1] <= interval + 1e-6;
+        const calls = serviceCalls(p.st), before = calls.filter(at => at <= p.dep).at(-1), interval = officialIntervalAt('weekday', p.st, p.dep, true);
+        return interval !== undefined && (before === undefined ? calls.length > 0 && calls[0] - p.dep <= interval + 1e-6 : p.dep - before <= interval + 1e-6);
       };
       const idle = direct.plan.trips.filter(t => !t.revenue && !t.cancelled && t.from === airport && t.to === sim.topo.depots.find(d => d.key === rule.depot)!.station
         && t.stops[0].dep <= lastUp);
