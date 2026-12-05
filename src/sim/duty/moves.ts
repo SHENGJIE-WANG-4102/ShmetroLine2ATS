@@ -18,7 +18,7 @@ import {
   minTurn, outboundWindow, overnightPlaces, storageArrivalBerth, terminalCapacity, terminalOverflows,
   tailOrderClear, turnbackAt, DepIndex, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CARRY_MOVES, OPENING, CORE_W, CORE_E,
   TEMPLATES, periodAt, openingAnchors, DEPOT_ENTRY_CLEAR, depotMoves, terminalOccupancy, portalUsable, INTERMEDIATE_WAIT,
-  noDepotReturnBefore, lineEndStand as lineEndStandAt, leadMoveConflict, type LeadMove, depotIndex, platformBerth,
+  noDepotReturnBefore, officialIntervalAt, lineEndStand as lineEndStandAt, leadMoveConflict, type LeadMove, depotIndex, platformBerth,
 } from '../timetable';
 import { berthRoundTripReachable, buildRouteTable, type RouteTable } from '../routeTable';
 import { OPERATIONS, STATIONS } from '../../data/current';
@@ -138,6 +138,22 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   const POSITIONING = new Set(['ins', 'wd', 'empty', 'adj']);
   for (const t of services) if (t.revenue && !POSITIONING.has(t.kind) && t.kind !== 'extra') for (const p of t.stops.slice(0, -1)) if (p.stop)
     lastService[slot(p.st, t.dir)] = Math.max(lastService[slot(p.st, t.dir)] ?? -Infinity, p.dep);
+  /** the boarding calls of the base service per station and direction, in order: the stream a move running in service joins */
+  const serviceCalls: number[][] = [];
+  for (const t of services) if (t.revenue && !POSITIONING.has(t.kind) && t.kind !== 'extra') for (const p of t.stops.slice(0, -1)) if (p.stop && !p.noBoard)
+    (serviceCalls[slot(p.st, t.dir)] ??= []).push(p.dep);
+  for (const calls of serviceCalls) calls?.sort((x, y) => x - y);
+  /** a move home boards passengers only where a train is wanted: where the service calls around it are further
+   * apart than the published interval (or none is published), or in a peak's outer alternation, where it is one
+   * more service train (D178). Elsewhere it runs on among the service trains without boarding anybody. */
+  const wanted = (p: PlanStop, dir: TrackDir) => {
+    const interval = officialIntervalAt(ctx.dayType, p.st, p.dep);
+    if (interval === undefined || outer(p) && inOuterAlternation(periods, p.dep)) return true;
+    const calls = serviceCalls[slot(p.st, dir)] ?? [];
+    let lo = 0, hi = calls.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (calls[mid] <= p.dep) lo = mid + 1; else hi = mid; }
+    return lo === 0 || lo === calls.length || calls[lo] - calls[lo - 1] > interval + 1e-6;
+  };
   const addMove = (dir: TrackDir, from: number, to: number, stops: PlanStop[], revenue: boolean): GenTrip => {
     const move = addTo(trips, dir, revenue ? (from === to ? 'adj' : 'ins') : 'empty', from, to, stops, revenue);
     index.add(move);
@@ -242,7 +258,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   };
   /** carrying when it can board anybody; empty only while every station on
    * it is still closed (D166). */
-  const buildMove = (dir: TrackDir, from: number, to: number, start: number) => {
+  const buildMove = (dir: TrackDir, from: number, to: number, start: number, homing: boolean) => {
     if (!CARRY_MOVES) return { stops: buildStops(ctx, dir, from, to, start, false, 1), revenue: false };
     const built = buildStops(ctx, dir, from, to, start, true, factor);
     const carrying = opened(built, dir);
@@ -261,7 +277,11 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
         cut = early + 1;
       }
       for (const p of stops) if (p.dep > (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6) p.noBoard = true;
+      const serving = stops.slice(0, -1).some(p => p.stop && !p.noBoard);
+      if (serving && homing) for (const p of stops) if (p.stop && !wanted(p, dir)) p.noBoard = true;
       if (stops.slice(0, -1).some(p => p.stop && !p.noBoard)) return { stops, revenue: true };
+      // a service no train is wanted on: it calls as the trains around it do, boarding nobody
+      if (serving) return { stops, revenue: false };
       // boarding nobody anywhere: an empty run, passing every station
       const empty = buildStops(ctx, dir, from, to, start, false, 1);
       empty[0].stop = false;
@@ -276,10 +296,12 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   // planner); the fitting loops build the same slot many times over (weekday: ~350k calls,
   // ~28k distinct), so each is built once and every caller gets its own copy.
   const builtMoves = new Map<string, ReturnType<typeof buildMove>>();
+  /** set while a car's way home is fitted (homeBy) */
+  let homing = false;
   const moveStops = (dir: TrackDir, from: number, to: number, start: number) => {
-    const key = `${dir}${from},${to},${start}`;
+    const key = `${dir}${from},${to},${start},${homing}`;
     let move = builtMoves.get(key);
-    if (move === undefined) { move = buildMove(dir, from, to, start); builtMoves.set(key, move); }
+    if (move === undefined) { move = buildMove(dir, from, to, start, homing); builtMoves.set(key, move); }
     return move && { stops: move.stops.map(p => ({ ...p })), revenue: move.revenue };
   };
   // No empty or non-boarding move on the outer leg inside a peak's big/small
@@ -765,6 +787,10 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** while set, the homing functions only check that a way home exists, committing nothing */
   let dry = false;
   const homeBy = (car: Car, yard: Yard): boolean => {
+    homing = true;
+    try { return homeByWay(car, yard); } finally { homing = false; }
+  };
+  const homeByWay = (car: Car, yard: Yard): boolean => {
     const X = car.station, a = car.trip;
     if (yard.depot < 0) {
       if (yard.dir === undefined || yard.berth === undefined) return false;

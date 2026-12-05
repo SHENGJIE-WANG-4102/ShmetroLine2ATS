@@ -20,7 +20,7 @@
 import type { Block, PlanStop, TrackDir } from '../model';
 import type { PlanIssue, PlanContext, Period, GenTrip } from '../timetable';
 import {
-  officialIntervalAt, officialPeriodAt, connectionSafe, depotIndex, depotStartTime, entryStation, exitStation, frontTurnClear, hotStandbyPlaces,
+  officialEndInterval, officialIntervalAt, officialPeriodAt, connectionSafe, depotIndex, depotStartTime, entryStation, exitStation, frontTurnClear, hotStandbyPlaces,
   minTurn, overnightPlaces, standbyWindows, turnbackAt, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CORE_W, CORE_E, MAX_DIAGRAM_SHIFT_S, stationIndex,
   TEMPLATES, periodAt, DEPOT_ENTRY_CLEAR, inboundWindow, outboundWindow, noDepotReturnBefore, portalUsable,
 } from '../timetable';
@@ -419,9 +419,11 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   // of its run would open a gap at the end the rules protect.
   const endStream = (dir: TrackDir, end: number) => services.filter(t => t.revenue && t.dir === dir && requestedEnd.get(t.id)!.to === end)
     .map(t => ({ t, at: requestedEnd.get(t.id)!.at })).sort((a, b) => a.at - b.at);
+  /** runs the matching below has taken to be cut already, while it checks that its cuts hold together (rematch) */
+  const assumedCut = new Set<GenTrip>();
   const gapWithout = (a: GenTrip, end: number) => {
     const stream = endStream(a.dir, end), at = requestedEnd.get(a.id)!.at;
-    const current = stream.filter(c => c.t !== a && c.t.to === end);
+    const current = stream.filter(c => c.t !== a && c.t.to === end && !assumedCut.has(c.t));
     const before = current.filter(c => c.at < at).at(-1), after = current.find(c => c.at > at);
     return before && after ? { gap: after.at - before.at, span: stream.filter(c => c.at >= before.at && c.at <= after.at) } : undefined;
   };
@@ -436,7 +438,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       const at = requestedEnd.get(a.id)!.at;
       if (!endStream(a.dir, end).some(c => c.t !== a && c.t.to === end && c.at > at)) return true;
       const g = gapWithout(a, end);
-      if (g && g.gap > Math.max(...g.span.slice(1).map((c, i) => c.at - g.span[i].at)) * rule.multiplier + 1e-3) return true;
+      if (g && g.gap > Math.max(Math.max(...g.span.slice(1).map((c, i) => c.at - g.span[i].at)) * rule.multiplier, officialEndInterval(ctx.dayType, end, at) ?? 0) + 1e-3) return true;
     }
     // the outer stream of a peak pattern keeps its widest planned gap
     if (!lineEnd(end)) return false;
@@ -464,7 +466,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (officialPeriodAt(ctx.dayType, call.arr)?.from) return false;
     const limit = officialIntervalAt(ctx.dayType, end, call.arr);
     if (limit === undefined) return false;
-    const calls = services.filter(t => t !== a && !t.cancelled && t.revenue && t.dir === a.dir)
+    const calls = services.filter(t => t !== a && !t.cancelled && t.revenue && t.dir === a.dir && !assumedCut.has(t))
       .map(t => t.stops.find(p => p.st === end && !p.noBoard)?.arr).filter((x): x is number => x !== undefined);
     const before = Math.max(...calls.filter(x => x < call.arr)), after = Math.min(...calls.filter(x => x > call.arr));
     return Number.isFinite(before) && Number.isFinite(after) && after - before <= limit + 1e-3;
@@ -683,6 +685,20 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   // in arrival order; one whose match no longer fits when its turn comes
   // falls back to the balanced order below, and the rest are matched again.
   const matched = new Map<Car, Yard>();
+  // D268: the cars go home in the order they reach their yard's entry, the resource they share:
+  // a car that turns at an intermediate station after the cars from the line end were fitted would
+  // find their run home filling its only path (they can stand at the line end, it cannot)
+  // (a car whose run passes its yard's entry its own way is cut there: it reaches the entry on that run)
+  const reachAt = (car: Car) => {
+    const y = matched.get(car) ?? nearest(car), en = entryStation(topo, y.depot, car.trip.dir);
+    const pass = portalUsable(topo, y.depot, 'entry', car.trip.dir) ? car.trip.stops.find(p => p.st === en) : undefined;
+    return pass ? pass.arr : arr(car.trip) + homeS(car, y);
+  };
+  /** how much more a way home costs the later the car goes (D268: after the last service the night's cars share the few ways home) */
+  const lateOf = (car: Car) => {
+    const closed = Math.max(lastService[slot(car.station, 'UP')] ?? Infinity, lastService[slot(car.station, 'DN')] ?? Infinity);
+    return (1 + arr(car.trip) / 86400) * (arr(car.trip) + 1e-6 >= closed ? 4 : 1);
+  };
   const rematch = (all: Car[]) => {
     matched.clear();
     // An idle morning car goes to its nearest yard whatever the counts
@@ -700,33 +716,62 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     // offered a cut run. A way costs its seconds, counted more the later the
     // car: an early one still runs in service, a late one runs empty, so of
     // two cars the earlier takes the farther yard.
-    const costs = rest.map(car => {
+    /** the ways home that cut the car's run at the yard's entry */
+    const cuts = new Map<number, Set<number>>();
+    const costs = rest.map((car, i) => {
       // D268: after the last service a car runs home empty and the night's cars share the few
       // ways home a natural-direction yard has; a way costs much more then, so the cars still
       // in service take the far yards
-      const closed = Math.max(lastService[slot(car.station, 'UP')] ?? Infinity, lastService[slot(car.station, 'DN')] ?? Infinity);
-      const late = (1 + arr(car.trip) / 86400) * (arr(car.trip) + 1e-6 >= closed ? 4 : 1);
+      const late = lateOf(car);
       const atEntry = (y: Yard): Car => ({ ...car, station: entryStation(topo, y.depot, car.trip.dir) });
-      const whole = depots.map(y => directReturn(car, y) ? homeS(atEntry(y), y) * late : home(car, y) ? homeS(car, y) * late : undefined);
+      const whole = depots.map((y, k) => {
+        if (directReturn(car, y)) {
+          if (entryStation(topo, y.depot, car.trip.dir) !== car.station) cuts.set(i, (cuts.get(i) ?? new Set()).add(k));
+          return homeS(atEntry(y), y) * late;
+        }
+        return home(car, y) ? homeS(car, y) * late : undefined;
+      });
       return whole.some(c => c !== undefined) ? whole : depots.map(y => trimEnd(car, y) ? homeS(car, y) * late : undefined);
     });
     mv.dry = false;
     const slots = depots.map(y => Math.max(0, due(y) - (idle.get(y.id) ?? 0)));
-    const pick = assignLeastCost(costs, slots);
+    // Cuts that each hold alone may not hold together (a run cut at the yard's entry widens the gap its
+    // neighbours' cuts are measured against): in the order the cars go home, a match whose cut fails with
+    // the earlier ones taken is struck from the costs and the cars are matched again
+    let pick = assignLeastCost(costs, slots);
+    const order = rest.map((_, i) => i).sort((a, b) => reachAt(rest[a]) - reachAt(rest[b]));
+    for (let n = 0; n <= rest.length * depots.length; n++) {
+      assumedCut.clear();
+      const failed = order.find(i => {
+        const k = pick[i];
+        if (k < 0 || !cuts.get(i)?.has(k)) return false;
+        mv.dry = true;
+        const holds = directReturn(rest[i], depots[k]);
+        mv.dry = false;
+        if (holds) assumedCut.add(rest[i].trip);
+        return !holds;
+      });
+      assumedCut.clear();
+      if (failed === undefined) break;
+      // the way that does not cut the run, if it has one
+      cuts.get(failed)!.delete(pick[failed]);
+      mv.dry = true;
+      const uncut = home(rest[failed], depots[pick[failed]]);
+      mv.dry = false;
+      costs[failed][pick[failed]] = uncut ? homeS(rest[failed], depots[pick[failed]]) * lateOf(rest[failed]) : undefined;
+      // a car left with no way takes the ways that cut its run short
+      if (costs[failed].every(c => c === undefined)) {
+        mv.dry = true;
+        depots.forEach((y, k) => { if (trimEnd(rest[failed], y)) costs[failed][k] = homeS(rest[failed], y) * lateOf(rest[failed]); });
+        mv.dry = false;
+      }
+      pick = assignLeastCost(costs, slots);
+    }
     pick.forEach((k, i) => { if (k >= 0) matched.set(rest[i], depots[k]); });
     costs.forEach((c, i) => { const k = c.reduce<number>((b, x, j) => x !== undefined && (b < 0 || x < c[b]!) ? j : b, -1); if (k >= 0) reachable.set(rest[i], depots[k]); });
     if (dutyDebugOn()) rest.forEach((car, i) => dutyDebug.push(`match ${fmt(arr(car.trip))} ${STATIONS[car.station].id} ${car.trip.dir} → ${pick[i] < 0 ? '-' : depots[pick[i]].name} costs ${depots.map((y, k) => `${y.name}:${costs[i][k]?.toFixed(0) ?? '-'}`).join(' ')} slots ${slots.join(',')}`));
   };
   rematch(homing);
-  // D268: the cars go home in the order they reach their yard's entry, the resource they share:
-  // a car that turns at an intermediate station after the cars from the line end were fitted would
-  // find their run home filling its only path (they can stand at the line end, it cannot)
-  // (a car whose run passes its yard's entry its own way is cut there: it reaches the entry on that run)
-  const reachAt = (car: Car) => {
-    const y = matched.get(car) ?? nearest(car), en = entryStation(topo, y.depot, car.trip.dir);
-    const pass = portalUsable(topo, y.depot, 'entry', car.trip.dir) ? car.trip.stops.find(p => p.st === en) : undefined;
-    return pass ? pass.arr : arr(car.trip) + homeS(car, y);
-  };
   const reach = new Map(homing.map(car => [car, reachAt(car)]));
   homing.sort((a, b) => reach.get(a)! - reach.get(b)!);
   for (const [i, car] of homing.entries()) {
@@ -742,8 +787,6 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (dutyDebugOn()) setTrace(new Map());
     const yard = idleNearest(car) ?? retire(car, balanced, match);
     if (dutyDebugOn() && yard) { const last = lastOf(car.trip); dutyDebug.push(`home ${fmt(arr(car.trip))} ${STATIONS[car.station].id} ${car.trip.dir} → ${yard.name} via ${last === car.trip ? 'direct' : `${last.revenue ? '' : 'empty '}${STATIONS[last.from].id}-${STATIONS[last.to].id}`} trimmed ${car.trip.to !== car.station ? STATIONS[car.trip.to].id : '-'} match ${match?.name ?? '-'} due ${depots.map(y => due(y)).join(',')} later ${depots.map(y => later.get(y.id)).join(',')}`); }
-    // a match that no longer fits when its turn comes: match the rest again
-    if (match && yard !== match) rematch(homing.slice(i + 1));
     if (yard) void 0;
     else if (match && trimEnd(car, match) || trimEnd(car)) void 0;
     else if (dutyDebugOn() && dutyDebug.push(`home-fail ${STATIONS[car.station].id} ${car.trip.dir} ${fmt(arr(car.trip))} ${car.trip.kind} ${STATIONS[car.trip.from].id}: ${[...getTrace()!].map(([k, n]) => k + '=' + n).join(' ')} due ${yards.map(y => due(y)).join(',')}`) < 0) void 0;
@@ -751,6 +794,8 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     else if (homeless.push(car.trip.id) < 0 || reachable.has(car) && over[reachable.get(car)!.depot]++ < 0) void 0;
     else issues.push({ severity: 'error', code: 'YARD_BALANCE', t: arr(car.trip),
       text: `${STATIONS[car.station].name} ${fmt(arr(car.trip))} 到达的车无法回段或存车` });
+    // the car took a yard other than its match (or had none): the cars still to come are matched again to what is left owed
+    if (yard !== match || !yard) rematch(homing.slice(i + 1));
   }
 
   function lastOf(t: GenTrip): GenTrip { let cur = t; while (cur.next !== undefined) cur = trips[cur.next]; return cur; }
