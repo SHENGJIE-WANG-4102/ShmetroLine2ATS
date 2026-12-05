@@ -298,10 +298,11 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   const builtMoves = new Map<string, ReturnType<typeof buildMove>>();
   /** set while a car's way home is fitted (homeBy) */
   let homing = false;
+  const homeBoardsWhereWanted = !!OPERATIONS.homeMovesBoardWhereWanted;
   const moveStops = (dir: TrackDir, from: number, to: number, start: number) => {
-    const key = `${dir}${from},${to},${start},${homing}`;
+    const key = `${dir}${from},${to},${start},${homing && homeBoardsWhereWanted}`;
     let move = builtMoves.get(key);
-    if (move === undefined) { move = buildMove(dir, from, to, start, homing); builtMoves.set(key, move); }
+    if (move === undefined) { move = buildMove(dir, from, to, start, homing && homeBoardsWhereWanted); builtMoves.set(key, move); }
     return move && { stops: move.stops.map(p => ({ ...p })), revenue: move.revenue };
   };
   // No empty or non-boarding move on the outer leg inside a peak's big/small

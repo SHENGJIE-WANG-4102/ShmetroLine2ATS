@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/engine';
-import { validatePlan, applyOverlay, OVERLAY_PRESETS, terminalOccupancy, terminalOverflows, storageOccupancy, hotStandbyPlaces, overnightPlaces, TEMPLATES, dayPeriods, yardNeed, depotLedger, serviceStructureIssues, platformBerth, blockTasks, departureBerthAfterReverse, dwellFactorAt, MAX_DIAGRAM_SHIFT_S, depotMoves, terminalReuseRejections } from '../src/sim/timetable';
+import { validatePlan, applyOverlay, OVERLAY_PRESETS, terminalOccupancy, terminalOverflows, storageOccupancy, hotStandbyPlaces, overnightPlaces, TEMPLATES, dayPeriods, yardNeed, depotLedger, serviceStructureIssues, platformBerth, blockTasks, departureBerthAfterReverse, dwellFactorAt, MAX_DIAGRAM_SHIFT_S, depotMoves, terminalReuseRejections, officialIntervalAt } from '../src/sim/timetable';
 import { reversedBerthPoint } from '../src/sim/topology';
 import { routePathStart, walkRouteToBerth } from '../src/sim/routePath';
 import { plannedDwell } from '../src/sim/calibration';
@@ -175,7 +175,7 @@ describe('daily depot homes', () => {
     // The data rule adds no core passenger departures. Core calls retain
     // their clocks; east-only depot feeders can refit to the shared-lead
     // windows, and the airport→yard return legs run in service (D166:
-    // trains carry passengers into the depot entry station).
+    // trains carry passengers into the depot entry station) where a train is wanted (D268).
     const rule = OPERATIONS.depotReturns.find(rule => rule.service)!;
     const saved = rule.service;
     try {
@@ -206,12 +206,20 @@ describe('daily depot homes', () => {
         return [...count].sort(([a], [b]) => a.localeCompare(b));
       };
       expect(departures(sim)).toEqual(departures(direct));
-      // an airport→yard leg runs in service, unless it follows the direction's
-      // last train (D178【假设】: such a move boards nobody)
+      // an airport→yard leg runs in service, unless it follows the direction's last train (D178【假设】: such a
+      // move boards nobody) or the service calls around each of its calls are no further apart than the
+      // published interval (D268: OPERATIONS.homeMovesBoardWhereWanted, it boards nobody there)
       const lastUp = Math.max(...direct.plan.trips.filter(t => t.revenue && !t.cancelled && t.dir === 'UP' && t.from === airport
         && !['ins', 'wd', 'empty', 'adj'].includes(t.kind)).map(t => t.stops[0].dep));
-      expect(direct.plan.trips.filter(t => !t.revenue && t.from === airport && t.to === sim.topo.depots.find(d => d.key === rule.depot)!.station
-        && t.stops[0].dep <= lastUp)).toHaveLength(0);
+      const serviceCalls = (st: number) => direct.plan.trips.filter(t => t.revenue && !t.cancelled && t.dir === 'UP' && !['ins', 'wd', 'empty', 'adj'].includes(t.kind))
+        .flatMap(t => t.stops.slice(0, -1).filter(p => p.st === st && p.stop && !p.noBoard).map(p => p.dep)).sort((a, b) => a - b);
+      const unwanted = (p: { st: number; dep: number }) => {
+        const calls = serviceCalls(p.st), next = calls.findIndex(at => at > p.dep), interval = officialIntervalAt('weekday', p.st, p.dep);
+        return interval !== undefined && next > 0 && calls[next] - calls[next - 1] <= interval + 1e-6;
+      };
+      const idle = direct.plan.trips.filter(t => !t.revenue && !t.cancelled && t.from === airport && t.to === sim.topo.depots.find(d => d.key === rule.depot)!.station
+        && t.stops[0].dep <= lastUp);
+      for (const t of idle) for (const p of t.stops.slice(0, -1).filter(p => p.stop)) expect(unwanted(p), `${t.no} ${STATIONS[p.st].id}`).toBe(true);
     } finally { rule.service = saved; }
   });
 });

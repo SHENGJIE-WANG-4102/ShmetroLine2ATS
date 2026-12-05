@@ -305,6 +305,10 @@ export interface CoreLineData {
     /** A depot's exits and returns do not run at the same time (边出边回): the windows of the two kinds on one
      * depot keep at least this apart (s). Absent: they may overlap as the leads allow. */
     depotMoveGapS?: number;
+    /** A move taking a car home boards passengers only where a train is wanted (the service calls around it are further
+     * apart than the published interval, or a peak's outer alternation needs one more); elsewhere it runs among the
+     * service trains without boarding anybody. Absent: it boards wherever a station is open. */
+    homeMovesBoardWhereWanted?: boolean;
     /** No car enters a depot before this clock (end of the morning peak): cars that pulled out keep
      * working through the peak; balancing moves wait for the day or the night. */
     noDepotReturnBefore?: string;
@@ -318,6 +322,8 @@ export interface CoreLineData {
         service?: {
             terminal: string;
             intervalMultiplier: number;
+            /** The terminal's arrival gap may also reach the published interval of the time, whatever the multiple gives. */
+            withinOfficial?: boolean;
         };
     }[];
     overnightStabling: {

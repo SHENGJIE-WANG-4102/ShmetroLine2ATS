@@ -427,7 +427,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     const before = current.filter(c => c.at < at).at(-1), after = current.find(c => c.at > at);
     return before && after ? { gap: after.at - before.at, span: stream.filter(c => c.at >= before.at && c.at <= after.at) } : undefined;
   };
-  const serviceRules = OPERATIONS.depotReturns.filter(r => r.service).map(r => ({ terminal: stationIndex(r.service!.terminal), multiplier: r.service!.intervalMultiplier }));
+  const serviceRules = OPERATIONS.depotReturns.filter(r => r.service).map(r => ({ terminal: stationIndex(r.service!.terminal), multiplier: r.service!.intervalMultiplier, official: !!r.service!.withinOfficial }));
   // a run that ends at an overnight storage station is that car's last service: it keeps its end
   const storesAtEnd = (a: GenTrip) => OPERATIONS.overnightStabling.some(o => stationIndex(o.station) === requestedEnd.get(a.id)!.to);
   const keepsThrough = (a: GenTrip) => {
@@ -438,7 +438,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       const at = requestedEnd.get(a.id)!.at;
       if (!endStream(a.dir, end).some(c => c.t !== a && c.t.to === end && c.at > at)) return true;
       const g = gapWithout(a, end);
-      if (g && g.gap > Math.max(Math.max(...g.span.slice(1).map((c, i) => c.at - g.span[i].at)) * rule.multiplier, officialEndInterval(ctx.dayType, end, at) ?? 0) + 1e-3) return true;
+      if (g && g.gap > Math.max(Math.max(...g.span.slice(1).map((c, i) => c.at - g.span[i].at)) * rule.multiplier, (rule.official ? officialEndInterval(ctx.dayType, end, at) : undefined) ?? 0) + 1e-3) return true;
     }
     // the outer stream of a peak pattern keeps its widest planned gap
     if (!lineEnd(end)) return false;

@@ -478,18 +478,21 @@ export const OPERATIONS = {
   // 用户决定（2026-12-05，D268）：同一车场的出段和回段不在同一时段交叉进行（边出边回）。
   // 【假设】「同一时段」= 两类走行的占线窗口相距不到 20 min；依据：12/2 实拍川沙早上出段 06:39–07:47、回段 10:14 起，两段相隔 2 h 以上。
   depotMoveGapS: 1200,
+  // 用户决定（2026-12-05，D268）：夜间回段的车先在淞虹路截断往蟠祥路的西行车；截不够的回段车走在服务车之间，
+  // 只有该时段服务间隔大于官方间隔的地方才载客，其余不上客（高德晚间没有这些多出来的班次）。
+  homeMovesBoardWhereWanted: true,
   // 用户决定（2026-11-08）：出库的车早高峰结束（官方 10:00）前不回库，车场间调车放到早高峰后或夜间，
   // 不在同一车场一进一出。
   noDepotReturnBefore: '10:00',
   depotReturns: [
     // 【假设】D178：高德淞虹路上行（往蟠祥路）全天、夜间 22:30 后 18 列，往蟠祥路的车基本不在淞虹路截下入段；
     // 截短后蟠祥路到达间隔不超过所跨原图最大间隔。
-    { depot: 'BZL', dir: 'UP', station: 'SHR', service: { terminal: 'PXL', intervalMultiplier: 1 } },
+    { depot: 'BZL', dir: 'UP', station: 'SHR', service: { terminal: 'PXL', intervalMultiplier: 1, withinOfficial: true } },
     { depot: 'LYD', dir: 'DN', station: 'LYL' },
     // 用户决定：通常直接回库，服务需要时先到机场，再折返远东大道入库。
     // 【假设】收车后的服务间隔不超过所跨原图最大间隔的两倍，随当日原图变化。
     { depot: 'CSD', dir: 'DN', station: 'YDD', service: { terminal: 'PDA', intervalMultiplier: 2 } },
-  ] as { depot: string; dir: 'UP' | 'DN'; station: string; service?: { terminal: string; intervalMultiplier: number } }[],
+  ] as { depot: string; dir: 'UP' | 'DN'; station: string; service?: { terminal: string; intervalMultiplier: number; withinOfficial?: boolean } }[],
   /** 用户决定（2026-11-05，D178）：正线不过夜，全部列车夜间回车场，首班由车场在开班前空放就位。
    * 依据：公开资料查不到 2 号线正线过夜；官方首班（龙阳路 05:20 上行、蟠祥路 05:25 下行、
    * 机场 06:00 上行）都能由相邻车场出车担当。【假设】车队 100 列中未上线的车停在检修／列检库，

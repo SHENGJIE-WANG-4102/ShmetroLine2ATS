@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/engine';
 import type { DayType, Trip } from '../src/sim/model';
-import { entryStation, exitStation, portalUsable, turnbackAt, noDepotReturnBefore, validatePlan, depotLedger, periodAt, TEMPLATES, CORE_W, CORE_E, type Period } from '../src/sim/timetable';
+import { entryStation, exitStation, portalUsable, turnbackAt, noDepotReturnBefore, validatePlan, depotLedger, CORE_W, CORE_E } from '../src/sim/timetable';
 import { between } from '../src/sim/topologyOrder';
 import { OPERATIONS, STATIONS } from '../src/data/current';
 
@@ -156,11 +156,13 @@ describe.each(['weekday', 'weekend'] as DayType[])('duty balance in the %s plan'
 });
 
 /**
- * Yard rebalancing (用户决定 2026-11-13): a morning stock moved between yards
+ * Yard rebalancing (用户决定 2026-11-13, D268): a morning stock moved between yards
  * (a car short at one, spare at another, as the rollover's actual yard counts
- * can leave them) still gives a valid day: the short yard receives a spare
- * car off-peak, after noDepotReturnBefore, carried in service; every yard ends
- * at its own count; no service trip is added or dropped.
+ * can leave them) still gives a valid day. The cars are not carried across the line by the day (no
+ * reverse or cross-yard moves): the yard a night's cars overfill sends more out in the morning and the
+ * nearest yard leaving the same way fewer (DutyLedger.over, DutyInput.sendMore). Every yard ends at its
+ * own count, no service trip is added or dropped, and the day has no move across the core that only
+ * balances the yards' stocks.
  */
 describe.each(['weekday', 'weekend'] as DayType[])('yard rebalancing in the %s plan', dayType => {
   const base = new Sim({ dayType, dateLabel: 'test', startTime: 4 * 3600, seed: 3, noPossessions: true });
@@ -169,6 +171,7 @@ describe.each(['weekday', 'weekend'] as DayType[])('yard rebalancing in the %s p
     && !['ins', 'wd', 'empty', 'adj'].includes(t.kind)).length);
   const moveKey = (t: Trip) => `${t.dir} ${t.from}-${t.to} ${Math.round(t.stops[0].dep)}`;
   const baseMoves = new Set(base.plan.trips.filter(t => ['ins', 'wd'].includes(t.kind)).map(moveKey));
+  const exitsOf = (sim: Sim) => sim.topo.depots.map((_, d) => sim.plan.blocks.filter(b => b.start.kind === 'depot' && b.start.depot === d).length);
   const short = base.topo.depots.length - 1;
   it.each([1, 2])('%s car(s) short at the last yard, spare at the first', shift => {
     const stock = base.depotStock.slice(); stock[0] += shift; stock[short] -= shift;
@@ -177,14 +180,13 @@ describe.each(['weekday', 'weekend'] as DayType[])('yard rebalancing in the %s p
     expect(errors.map(i => `${i.code} ${i.text}`)).toEqual([]);
     expect(depotLedger(sim.topo, sim.plan).final).toEqual(sim.depotStock);
     expect(service(sim)).toEqual(service(base));
-    // every move the shifted stock adds through the core runs after the morning peak, off-peak, carrying
+    // no carrying move through the core is added to balance the stocks (the day's own cars stay where they are)
     const added = sim.plan.trips.filter(t => !t.cancelled && ['ins', 'wd'].includes(t.kind) && !baseMoves.has(moveKey(t))
       && t.stops.some(p => p.st === CORE_W) && t.stops.some(p => p.st === CORE_E));
-    for (const t of added) {
-      const at = t.stops[0].dep;
-      expect(at, `${t.no} ${clock(at)}`).toBeGreaterThanOrEqual(noDepotReturnBefore());
-      expect(TEMPLATES[periodAt(sim.plan.periods as Period[], at).template].peak, `${t.no} ${clock(at)} peak`).toBeFalsy();
-      expect(t.revenue, `${t.no} carries`).toBe(true);
-    }
+    expect(added.map(t => `${t.no} ${clock(t.stops[0].dep)}`)).toEqual([]);
+    // the cars a yard sends out in the morning follow its stock: more for the yard with more cars, fewer for the short one
+    const before = exitsOf(base), after = exitsOf(sim);
+    expect(after[0]).toBeGreaterThanOrEqual(before[0]);
+    expect(after[short]).toBeLessThanOrEqual(before[short]);
   }, 300000);
 });
