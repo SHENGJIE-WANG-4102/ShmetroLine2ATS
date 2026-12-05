@@ -1599,7 +1599,7 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
   // carry passengers in the direction of the trip before or after them are part of that trip
   const positioning = SIMULATION.timetable.positioningRevenue;
   const runOn = { extend: SIMULATION.timetable.truncateHome, prefix: typeof positioning === 'object' ? positioning : undefined };
-  const draft = (homeFirst?: ReadonlySet<number>, rebalance: Pick<DutyInput, 'borrow' | 'deliver' | 'donors' | 'reference'> = {}) => {
+  const draft = (homeFirst?: ReadonlySet<number>, rebalance: Pick<DutyInput, 'borrow' | 'deliver' | 'donors' | 'reference' | 'sendMore'> = {}) => {
     const drafts: GenTrip[] = [];
     for (const request of requests) {
       const trip = addTo(drafts, request.dir, request.kind, request.from, request.to, request.stops.map(stop => ({ ...stop })), request.revenue, request.overlay);
@@ -1627,8 +1627,7 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
   // for another plan. With the usual stock no departure fails, nothing is
   // borrowed and the first pass is the plain one.
   const solve = () => {
-    const probe = draft(undefined, { borrow: true });
-    let pass = probe;
+    let pass = draft(undefined, { borrow: true });
     const lent = pass.ledger.lent;
     const rebalance = lent.length ? { deliver: lent.map(l => ({ depot: l.depot, before: l.at })), donors: pass.ledger.spare, reference: pass.ledger.leads } : {};
     if (lent.length) pass = draft(undefined, rebalance);
@@ -1637,10 +1636,9 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
     // lending; a car with no room nearby runs home empty after the service).
     const homeFirst = pass.ledger.homeless.length ? new Set(pass.ledger.homeless) : undefined;
     if (homeFirst) pass = draft(homeFirst, rebalance);
-    // D268: a depot still short at night (its only ways in were full) receives a car off-peak the same way,
-    // from a yard that never used all its cars: that yard is then owed the night car instead
-    if (pass.ledger.short.length) pass = draft(homeFirst, { deliver: [...(rebalance.deliver ?? []), ...pass.ledger.short.map(s => ({ depot: s.depot, before: s.at }))],
-      donors: rebalance.donors ?? probe.ledger.spare, reference: rebalance.reference ?? probe.ledger.leads });
+    // D268: a car still without a home found the one yard it reaches full (each yard takes back what it sent): that
+    // yard sends that many more cars out in the morning, the yards nearest those departures as many fewer
+    if (pass.ledger.homeless.length) pass = draft(homeFirst, { ...rebalance, sendMore: pass.ledger.over });
     return pass;
   };
   return finish(solve());

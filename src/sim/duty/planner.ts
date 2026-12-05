@@ -20,7 +20,7 @@
 import type { Block, PlanStop, TrackDir } from '../model';
 import type { PlanIssue, PlanContext, Period, GenTrip } from '../timetable';
 import {
-  officialIntervalAt, officialPeriodAt, connectionSafe, depotIndex, depotStartTime, entryStation, frontTurnClear, hotStandbyPlaces,
+  officialIntervalAt, officialPeriodAt, connectionSafe, depotIndex, depotStartTime, entryStation, exitStation, frontTurnClear, hotStandbyPlaces,
   minTurn, overnightPlaces, standbyWindows, turnbackAt, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CORE_W, CORE_E, MAX_DIAGRAM_SHIFT_S, stationIndex,
   TEMPLATES, periodAt, DEPOT_ENTRY_CLEAR, inboundWindow, outboundWindow, noDepotReturnBefore, portalUsable,
 } from '../timetable';
@@ -63,13 +63,15 @@ export interface DutyInput {
   donors?: readonly number[];
   /** yard rebalancing: the probe pass's moves over shared-lead stations (`leads`, `carOf` the car each return brings) */
   reference?: readonly (LeadBooking & { car?: number })[];
+  /** D268: per depot, departures it takes over from the yard nearest them (DutyLedger.over of an earlier pass) */
+  sendMore?: readonly number[];
 }
 
 /** cars each depot sent out and took back; `lent`: cars a probe borrowed
  * (depot, departure time); `spare`: per depot, the cars it never used all day */
 export interface DutyLedger { exits: number[]; returns: number[]; homeless: number[]; lent: { depot: number; at: number }[]; spare: number[]; leads: (LeadBooking & { car?: number })[];
-  /** D268: cars a depot was still owed at night while a car found no way home (depot, that car's arrival) */
-  short: { depot: number; at: number }[] }
+  /** D268: per depot, night cars that found it full while it was their only way home: it sends that many more out */
+  over: number[] }
 
 /** a spare car positioned to another station's departure has left at most this before (s) */
 const POSITION_SPAN = 2 * 3600;
@@ -88,6 +90,15 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   const mv = createMoves(ctx, trips, periods, { runOn: input.runOn && { ...input.runOn, locked } });
   const { lineEnd, arr, dep, live, services, leavingFrom, throughMin, waitLimit, index, slot, lastService, POSITIONING, startOf, endOf, link,
     standbyPlaces, reserve, release, yards, safe, exits, inbound, outbound, addExit, addInbound, position, feed, distanceTo, dropHeld, withoutHold, releasable, homeBy } = mv;
+  // D268: a depot its night cars overfill (input.sendMore) sends that many more out in the morning: the yard
+  // nearest its entry that leaves the same way draws as many fewer, so its departures fall to that depot
+  for (const y of yards) for (let n = input.sendMore?.[y.depot] ?? 0; n > 0 && y.depot >= 0; n--) {
+    const ways = (d: number) => (['UP', 'DN'] as const).filter(dir => portalUsable(topo, d, 'exit', dir)).join();
+    const at = exitStation(topo, y.depot, (['UP', 'DN'] as const).find(dir => portalUsable(topo, y.depot, 'exit', dir)) ?? 'UP');
+    const giver = yards.filter(x => x !== y && x.depot >= 0 && ways(x.depot) === ways(y.depot))
+      .sort((a, b) => distanceTo(a, at) - distanceTo(b, at))[0];
+    if (giver) giver.stock--;
+  }
   /** the requested runs, before any duty joins or leaves one partway */
   const requestedEnd = new Map(services.map(t => [t.id, { to: t.to, at: arr(t) }]));
   // D252: the last planned call at each station. A return may cut a run only
@@ -664,6 +675,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   };
   const nearest = (car: Car) => depots.reduce((a, b) => homeS(car, b) < homeS(car, a) ? b : a);
   const homing = spare.filter(c => c.trip.next === undefined && !endOf.has(c.trip.id)).sort((a, b) => arr(a.trip) - arr(b.trip));
+  const over = topo.depots.map(() => 0), reachable = new Map<Car, Yard>();
   const later = new Map(depots.map(y => [y.id, homing.filter(c => nearest(c) === y).length]));
   // Each yard ends the day at its own count: first find, without committing,
   // the ways home each car still has, and match the cars to the cars each
@@ -702,6 +714,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     const slots = depots.map(y => Math.max(0, due(y) - (idle.get(y.id) ?? 0)));
     const pick = assignLeastCost(costs, slots);
     pick.forEach((k, i) => { if (k >= 0) matched.set(rest[i], depots[k]); });
+    costs.forEach((c, i) => { const k = c.reduce<number>((b, x, j) => x !== undefined && (b < 0 || x < c[b]!) ? j : b, -1); if (k >= 0) reachable.set(rest[i], depots[k]); });
     if (dutyDebugOn()) rest.forEach((car, i) => dutyDebug.push(`match ${fmt(arr(car.trip))} ${STATIONS[car.station].id} ${car.trip.dir} → ${pick[i] < 0 ? '-' : depots[pick[i]].name} costs ${depots.map((y, k) => `${y.name}:${costs[i][k]?.toFixed(0) ?? '-'}`).join(' ')} slots ${slots.join(',')}`));
   };
   rematch(homing);
@@ -734,7 +747,8 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (yard) void 0;
     else if (match && trimEnd(car, match) || trimEnd(car)) void 0;
     else if (dutyDebugOn() && dutyDebug.push(`home-fail ${STATIONS[car.station].id} ${car.trip.dir} ${fmt(arr(car.trip))} ${car.trip.kind} ${STATIONS[car.trip.from].id}: ${[...getTrace()!].map(([k, n]) => k + '=' + n).join(' ')} due ${yards.map(y => due(y)).join(',')}`) < 0) void 0;
-    else if (homeless.push(car.trip.id) < 0) void 0;
+    // D268: the yard a car left without a home reaches (cheapest first) was full of the cars only it could take
+    else if (homeless.push(car.trip.id) < 0 || reachable.has(car) && over[reachable.get(car)!.depot]++ < 0) void 0;
     else issues.push({ severity: 'error', code: 'YARD_BALANCE', t: arr(car.trip),
       text: `${STATIONS[car.station].name} ${fmt(arr(car.trip))} 到达的车无法回段或存车` });
   }
@@ -768,12 +782,8 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (block.end.kind === 'none') issues.push({ severity: 'error', code: 'UNASSIGNED', t: arr(trips[block.trips.at(-1)!]), text: `车底终点 ${STATIONS[trips[block.trips.at(-1)!].to].name} 无回段或存车` });
     blocks.push(block);
   }
-  // D268: a car left without a home while a depot is still owed cars: that depot is short at night. The
-  // off-peak rebalancing below (`deliver`) can bring it one by day, so a yard the night's cars reach is owed one more
-  const firstHomeless = Math.min(...homeless.map(id => arr(trips[id])));
-  const short = homeless.length ? depots.flatMap(y => Array.from({ length: Math.max(0, due(y)) }, () => ({ depot: y.depot, at: firstHomeless }))) : [];
   const ledger: DutyLedger = {
-    short,
+    over,
     exits: topo.depots.map((_, d) => exits.filter(x => x.yard === d).length),
     returns: topo.depots.map((_, d) => blocks.filter(b => b.end.kind === 'depot' && b.end.depot === d).length),
     homeless, lent, leads: input.borrow ? mv.leadMoves().map(b => ({ ...b, car: b.trip === undefined ? undefined : carOf(b.trip) })) : [],
