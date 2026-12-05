@@ -203,7 +203,7 @@ export const SIMULATION: SimulationData = {
     lastTrainRunGain: [{ from: 'YDD', to: 'HTS', s: 2 }],
     opening: OPENING, outerBandMargin: 1200, overlays: OVERLAY_PRESETS,
     terminals: {
-      core: ['SHR', 'GLL'], insertOrigin: 'LYL', overflowWithdrawal: 'YDD',
+      core: ['SHR', 'GLL'], insertOrigin: 'LYL', overflowWithdrawal: 'PDA', // D268：原为 YDD（经川沙收车），晚间川沙一边收车一边出段，改走到线路尽头
       // 用户决定（2026-11-08/11-10）：东端靠截短、延伸交路配平车，不在远东大道站台换端出入段
       balanceRoutes: true,
       circulate: ['SHR', 'GLL', 'GJH', 'LYL', 'YDD'],

@@ -67,6 +67,7 @@ export interface TimetableData {
      * 回库) runs DN only, a car pulled out at the far end (出库) runs UP only; the other direction leaves the slot empty.
      * Any other route runs back on its slot, from its far end, even one turning short of the westbound reference */
     oneWay?: Record<string, 'DN' | 'UP'>;
+    /** `overflowWithdrawal`: where a short-route arrival at the far core end with no turn slot runs on to (a depot entry or the line end) */
     core: [string, string]; insertOrigin?: string; overflowWithdrawal?: string; circulate: string[];
     /** the eastern line end balances its cars with the core by short and extended
      * service routes (截短/延伸交路, timetable.ts layoutService); unset: off */
