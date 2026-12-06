@@ -755,6 +755,7 @@ D139/D155 的两处超差（静安寺西行首班 +138 s、机场末班终到 +8
 - 取代：`ServiceData.shortClose`、`carryingClose` 整个删掉；`tests/timetable.test.ts` 里 D79–D81、D72 两条的 20:55 预期按新规则改（原因在测试注释里）；「flags a turnback shorter」改选有余量的折返来改（计划里新出现一个 28.9 s 的出段折返，原选法挑中它，把它再推后 1 s 就不短了）。不基于被拒的 `depotReturnPacing`。
 - 公共文件：`src/data/simulation.ts`（`terminals.withdrawals`，删 `shortClose`、`carryingClose`）、`src/sim/timetable.ts`（`withdrawing`、`ServiceRequest.depot`、`fixedEnds`，删 shortClose 分支）。新测试 `tests/scheduled-returns.test.ts`。
 - 结果：工作日 693 趟 / 72 列 0 issue，周末 560 趟 / 57 列逐项不变；首末班不变；gaode 工作日不合格格 6→9（张江高科东行 21:45、22:15 少 2、22:30 多 2），周末 29 不变；duty-balance、scheduled-returns 全绿，timetable.test 只有两条原有的红。
+- 验收：用户决定 2026-12-06，按此版合入。gaode 工作日 6→9、同车场交错（龙阳路 0→2、川沙 9→11）、西行目标未达，均照实记为待办，不放宽任何检查；张江高科 21:45 一格是高德自身不一致（见下）。随机压测 3/3 通过。
 - 没做完（数字见 `work/evening-audit/compare.md`）：
   - 西行：世纪大道 20:27–21:31 仍有 5 班淞虹路终到（2 班最后的小交路，3 班规划器截尾）；声明的机场回库车次自己被截起点（远东大道起）。原因：东行回库抽走了本该在机场折返成西行的车，西行起点班只能从川沙在远东大道补；要不被截就要取消车次（硬规矩 2、3）。
   - 兜底：淞虹路 19:30–21:45 有 34 条截起点 / 截终点，东行终点截短 10 班。声明只能覆盖 8 班回库，窗内在线车数 67→45（21:15→22:30）要退约 22 列，其余由车场配额截尾。去掉龙阳路 21:12 的声明，gaode 结果不变，说明张江高科三格来自规划器的配额截尾而不是声明。
