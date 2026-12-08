@@ -33,6 +33,8 @@
 py -3.14 reference\line2\Measured_Data\Train_Performance\analysis\compare_classes.py reference\line2\Measured_Data\Train_Performance\compare_7classes.png reference\line2\Measured_Data\Train_Performance\compare_7classes.pdf
 ```
 
+2026-12-07 增补：`compare_8lines.pdf`（矢量）/ `compare_8lines.png` —— 8 条线 10 种车型，前 7 行沿用上图不变（数字已对过 PDF 和 12-01/12-04 的 CSV），新增 1 号线 01A06、3 号线 03A01、18 号线 18A02，各挑波动最少的一段。01A06 选上海火车站→汉中路（14 段里 score 最低、中途再牵引/制动 0/0，799 m，75 s）；18A02 选爱辉路→呼兰路（3 段里 1/1 最少，1366 m，104 s）；03A01 只有中潭路→上海火车站一段，且手机倾角 23°、IMU 不可用，只能用 GPS 速度，起步后约 23 s 和 149 s 后 GPS 不可用，曲线缺头缺尾，起步/制动平台只是可用段的部分值（表里制动全程和停车前后标了「GPS 缺停车段」）。生成脚本是一次性的，在 `work/metrolog1207/compare_8lines.py`（不入库）；画法、表头、误差说明和 `compare_classes.py` 一致。
+
 # 2026-12-01：02A05
 
 ## 这一趟
