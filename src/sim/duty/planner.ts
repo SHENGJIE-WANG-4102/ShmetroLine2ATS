@@ -827,6 +827,11 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
 
   function lastOf(t: GenTrip): GenTrip { let cur = t; while (cur.next !== undefined) cur = trips[cur.next]; return cur; }
 
+  for (const rule of mv.followingReturns) if (!rule.used) issues.push({
+    severity: 'error', code: 'UNASSIGNED', t: rule.pass,
+    text: `${STATIONS[rule.from]?.name ?? '未知始发站'}回${topo.depots[rule.depot]?.name ?? '未知车场'}的跟踪空车无法在 ${fmt(rule.pass)} 通过${STATIONS[rule.reference]?.name ?? '未知车站'}`,
+  });
+
   // Stationed hot standbys (hotStandby places with a yard source): each is a
   // duty of its own, out of a yard to its place for the window and home to
   // the same yard afterwards. They are fitted last, into the slots, leads,

@@ -21,7 +21,7 @@ import {
   noDepotReturnBefore, officialIntervalAt, lineEndStand as lineEndStandAt, leadMoveConflict, type LeadMove, depotIndex, platformBerth,
 } from '../timetable';
 import { berthRoundTripReachable, buildRouteTable, type RouteTable } from '../routeTable';
-import { OPERATIONS, STATIONS } from '../../data/current';
+import { OPERATIONS, SIMULATION, STATIONS } from '../../data/current';
 import { ahead, lineEnd as terminus, sharedTransferLink } from '../topology';
 import { stationPath } from '../topologyOrder';
 import type { PoolCar, PoolDemand } from './pool';
@@ -144,6 +144,31 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   const POSITIONING = new Set(['ins', 'wd', 'empty', 'adj']);
   for (const t of services) if (t.revenue && !POSITIONING.has(t.kind) && t.kind !== 'extra') for (const p of t.stops.slice(0, -1)) if (p.stop)
     lastService[slot(p.st, t.dir)] = Math.max(lastService[slot(p.st, t.dir)] ?? -Infinity, p.dep);
+  const followingReturns = (opts.added ? [] : SIMULATION.timetable.serviceData[ctx.dayType].followingReturns ?? []).map(rule => ({
+    from: STATIONS.findIndex(st => st.id === rule.from),
+    depot: depotIndex(topo, rule.depot),
+    reference: STATIONS.findIndex(st => st.id === rule.reference),
+    pass: rule.pass,
+    used: false,
+  }));
+  const followingStops = (dir: TrackDir, from: number, to: number, reference: number, pass: number) => {
+    const stops = buildStops(ctx, dir, from, to, 0, false, 1);
+    const anchor = stops.find(stop => stop.st === reference && stop !== stops[0] && stop !== stops.at(-1));
+    if (!anchor) return;
+    const departure = pass - anchor.arr;
+    let shift = departure;
+    for (const stop of stops) {
+      // Absorb the wait in the preceding section, keeping the empty train moving.
+      shift = Math.max(shift, (lastService[slot(stop.st, dir)] ?? -Infinity) + MIN_HEADWAY + 1 - stop.arr);
+      stop.arr += shift;
+      stop.dep += shift;
+    }
+    if (anchor.arr > pass + 1e-6) return;
+    // Keep the origin departure as a closed-door timing task after turning.
+    // Otherwise task generation skips the scheduled departure altogether.
+    stops[0].stop = true;
+    return stops;
+  };
   /** the boarding calls of the base service per station and direction, in order: the stream a move running in service joins */
   const serviceCalls: number[][] = [];
   for (const t of services) if (t.revenue && !POSITIONING.has(t.kind) && t.kind !== 'extra') for (const p of t.stops.slice(0, -1)) if (p.stop && !p.noBoard)
@@ -716,13 +741,19 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** the earliest move X→to running `dir` that takes car `a` on from X (turning there when `dir` is not
    * a's), from its turn (or `earliest`) to `latest`: the car's berth and, turning, X's turnback and front route */
   const fitOutOf = (a: GenTrip, X: number, dir: TrackDir, to: number, earliest: number, latest: (turnX: boolean) => number,
-    fits: (stops: PlanStop[]) => boolean) => {
+    fits: (stops: PlanStop[]) => boolean, fixedStops?: PlanStop[]) => {
     const turnX = a.dir !== dir;
     if (turnX && !turnbackAt(topo, X, a.dir)) return null;
-    return fitAfter(dir, X, to, Math.max(arr(a) + (turnX ? minTurn(X) : throughMin(X, a.dir, arr(a))), earliest), latest(turnX), turnX ? undefined : a.stops,
-      // (the cheap place test first: it rejects most slots at a full line end)
-      stops => fits(stops) && (!turnX || T('placeX', reserve(X, arr(a), stops[0].dep, false))) && T('safeX', safe(a, asTrip(dir, X, to, stops)))
-        && (!turnX || T('frontX', frontTurnClear(ctx, live(), a, stops[0].dep, new Set([a.id])))), true);
+    const from = Math.max(arr(a) + (turnX ? minTurn(X) : throughMin(X, a.dir, arr(a))), earliest);
+    const until = latest(turnX);
+    const own = turnX ? undefined : a.stops;
+    // (the cheap place test first: it rejects most slots at a full line end)
+    const accept = (stops: PlanStop[]) => fits(stops) && (!turnX || T('placeX', reserve(X, arr(a), stops[0].dep, false))) && T('safeX', safe(a, asTrip(dir, X, to, stops)))
+      && (!turnX || T('frontX', frontTurnClear(ctx, live(), a, stops[0].dep, new Set([a.id]))));
+    if (!fixedStops) return fitAfter(dir, X, to, from, until, own, accept, true);
+    const departure = fixedStops[0].dep;
+    return departure >= from && departure <= until && index.clear(fixedStops, dir, MIN_HEADWAY, own)
+      && outerQuiet(fixedStops) && accept(fixedStops) ? { stops: fixedStops, revenue: false } : null;
   };
   /** a yard exit for `want`: straight from the portal, or a fitted move */
   const feed = (yard: Yard, want: Want): boolean => {
@@ -872,12 +903,20 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     }
     // (no entry before the end of the morning peak: a turning car stands on until then)
     const probe = moveStops(dir, X, en, 0), run = probe ? probe.stops.at(-1)!.arr - probe.stops[0].dep : 0;
-    const move = fitOutOf(a, X, dir, en, homeFrom() - run, turnX => arr(a) + waitLimit(X, turnX, arr(a), a),
-      stops => T('peakHome', stops.at(-1)!.arr >= homeFrom()) && entryFits(depot, dir, en, stops));
+    const latest = (turnX: boolean) => arr(a) + waitLimit(X, turnX, arr(a), a);
+    const fits = (stops: PlanStop[]) => T('peakHome', stops.at(-1)!.arr >= homeFrom()) && entryFits(depot, dir, en, stops);
+    const candidates = followingReturns.filter(rule => !rule.used && rule.from === X && rule.depot === depot && rule.pass >= arr(a));
+    const following = candidates.map(rule => {
+      const stops = followingStops(dir, X, en, rule.reference, rule.pass);
+      const move = stops && fitOutOf(a, X, dir, en, homeFrom() - run, latest, fits, stops);
+      return move ? { rule, move } : undefined;
+    }).find(candidate => candidate !== undefined);
+    const move = following?.move ?? fitOutOf(a, X, dir, en, homeFrom() - run, latest, fits);
     if (!move) return false;
     if (dry) return true;
     if (a.dir !== dir) reserve(X, arr(a), move.stops[0].dep);
     const trip = addMove(dir, X, en, move.stops, move.revenue);
+    if (following) following.rule.used = true;
     trip.kind = move.revenue ? 'wd' : 'empty';
     link(a, trip);
     enterYard(depot, trip);
@@ -932,6 +971,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     addMove, startOf, endOf, link, places, standbyPlaces, reserve, hold, release, yards, asTrip, safe, moveStops, outerQuiet, exitClear, entryClear,
     exits, inbound, outbound, addExit, addInbound, dropInbound, fitBefore, fitAfter, toward, depotDir, position, lowest, canDraw, canTake,
     feed, distanceTo, idleYard, dropHeld, withoutHold, releasable, homeBy, join, seedBase, unseed, clearAfter, leadMoves, stationedStandby, storedSpare,
+    followingReturns,
     get redirecting() { return redirecting; }, set redirecting(v: typeof redirecting) { redirecting = v; },
     get viaCore() { return viaCore; }, set viaCore(v: boolean) { viaCore = v; },
     get early() { return early; }, set early(v: boolean) { early = v; },

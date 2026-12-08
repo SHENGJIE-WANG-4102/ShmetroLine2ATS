@@ -14,6 +14,8 @@ export interface ServiceData {
   overrides: (Period & { dir: TrackDir })[];
   openingSupplements: { from: number; to: number; headway: number; terminal: string }[];
   lateHeadway: number;
+  /** Empty returns that leave the last passenger train ahead along their route. */
+  followingReturns?: { from: string; depot: string; reference: string; pass: number }[];
   standby: { from: number; need: number; to: number }[];
 }
 export interface TimetableData {

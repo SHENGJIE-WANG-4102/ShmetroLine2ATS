@@ -185,6 +185,8 @@ const SERVICE_DATA: Record<DayType, ServiceData> = {
       { from: H(6, 40), to: H(7, 10), headway: 150, terminal: 'SHR' },
     ],
     lateHeadway: 240,
+    // 12-08 实拍：空车 23:23:04 低速通过浦东南路，浦东机场始发，经淞虹路回北翟路。
+    followingReturns: [{ from: 'PDA', depot: 'BZL', reference: 'PDN', pass: H(23, 23) + 4 }],
     standby: [{ from: H(11, 30), need: H(16), to: H(20, 30) }],
   },
   weekend: {
