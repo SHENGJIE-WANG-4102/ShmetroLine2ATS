@@ -1,9 +1,9 @@
 """各车型挑一个最干净的站间，画加减速 / 速度曲线和停车前制动放大（MetroLog 实测）。
 
 用法（在仓库根目录）：
-    py -3.14 reference/line2/Measured_Data/Train_Performance/analysis/compare_classes.py --scan
+    py -3.14 reference/Perf/scripts/compare_classes.py --scan
         列出每个车型所有有效站间和干净度评分
-    py -3.14 reference/line2/Measured_Data/Train_Performance/analysis/compare_classes.py <out.png> [<out.pdf> …]
+    py -3.14 reference/Perf/scripts/compare_classes.py <out.png> [<out.pdf> …]
         PNG 按 DPI 出位图；PDF / SVG 是矢量，放多大都清楚
         每个车型取 PICK 里指定的站间（没指定就取评分最好的）出图
 """

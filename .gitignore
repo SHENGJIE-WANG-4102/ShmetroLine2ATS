@@ -38,10 +38,13 @@ reference/*/Measured_Data/Train_Performance/20*_*/
 reference/line11/实测/第1次/原始数据/
 reference/line11/实测/第1次/DS/
 reference/line11/实测/第2次/
+reference/line11/实测/第3次/原始数据/
 reference/**/*.wav
 reference/**/*.m4a
 reference/**/*.mp4
 reference/*.zip
+# Perf 逐段 NPZ 是生成的中间文件；CSV、图和 PDF 入库
+reference/Perf/data/**/*.npz
 # 高德采集的探针和中间文件（正式文本在 reference/line11/timetable/ 本层和 page-*/）
 reference/line11/timetable/_probe/
 reference/line11/timetable/work/

@@ -1,0 +1,154 @@
+[
+ {
+  "line": "1号线",
+  "cls": "01A05",
+  "session": "20261207_203904_1号线_往富锦路_180551",
+  "intervals": 3,
+  "valid": 3,
+  "skip": null
+ },
+ {
+  "line": "1号线",
+  "cls": "01A06",
+  "session": "20261207_210109_1号线_往莘庄_010651",
+  "intervals": 14,
+  "valid": 14,
+  "skip": null
+ },
+ {
+  "line": "1号线",
+  "cls": "01A06",
+  "session": "20261208_221532_1号线_往富锦路_010708",
+  "intervals": 12,
+  "valid": 12,
+  "skip": null
+ },
+ {
+  "line": "2号线",
+  "cls": "02A01",
+  "session": "20261204_212932_2号线_往蟠祥路·国家会计学院_020096",
+  "intervals": 13,
+  "valid": 13,
+  "skip": null
+ },
+ {
+  "line": "2号线",
+  "cls": "02A01",
+  "session": "20261207_214854_2号线_往浦东1号2号航站楼_020031",
+  "intervals": 0,
+  "valid": 0,
+  "skip": "手机全程转动 20–35°，无 GPS，切不出可用站间"
+ },
+ {
+  "line": "2号线",
+  "cls": "02A02/03/04",
+  "session": "20261204_200443_2号线_往浦东1号2号航站楼_020487",
+  "intervals": 17,
+  "valid": 17,
+  "skip": null
+ },
+ {
+  "line": "2号线",
+  "cls": "02A05",
+  "session": "20261201_210345_2号线往SNAI_02A05_21.03",
+  "intervals": 7,
+  "valid": 7,
+  "skip": null
+ },
+ {
+  "line": "2号线",
+  "cls": "02A05",
+  "session": "20261208_225356_终点站上海科技馆改为龙阳路",
+  "intervals": 3,
+  "valid": 3,
+  "skip": null
+ },
+ {
+  "line": "3号线",
+  "cls": "03A01",
+  "session": "20261207_193240_3号线_往江杨北路_030211",
+  "intervals": 1,
+  "valid": 1,
+  "skip": null
+ },
+ {
+  "line": "4号线",
+  "cls": "04A01",
+  "session": "20261202_221833_4号线内圈宜山路",
+  "intervals": 4,
+  "valid": 3,
+  "skip": null
+ },
+ {
+  "line": "4号线",
+  "cls": "04A01",
+  "session": "20261201_222433_4号线内圈终点站宜山路",
+  "intervals": 6,
+  "valid": 0,
+  "skip": null
+ },
+ {
+  "line": "10号线",
+  "cls": "10A01",
+  "session": "20261204_222724_10号线_往基隆路_010206",
+  "intervals": 4,
+  "valid": 4,
+  "skip": null
+ },
+ {
+  "line": "11号线",
+  "cls": "11A01",
+  "session": "20261119_193411_11往迪士尼",
+  "intervals": 14,
+  "valid": 8,
+  "skip": null
+ },
+ {
+  "line": "11号线",
+  "cls": "11A01",
+  "session": "20261120_180610_11往迪士尼",
+  "intervals": 14,
+  "valid": 4,
+  "skip": null
+ },
+ {
+  "line": "11号线",
+  "cls": "11A01",
+  "session": "20261208_205132_11号线_往迪士尼_110581",
+  "intervals": 4,
+  "valid": 3,
+  "skip": null
+ },
+ {
+  "line": "11号线",
+  "cls": "11A01",
+  "session": "20261208_135919_11号线_往嘉定北_020031",
+  "intervals": 0,
+  "valid": 0,
+  "skip": "录制在 4 分钟内主动结束，只有马陆一个停站；无可用站间"
+ },
+ {
+  "line": "14号线",
+  "cls": "14A01",
+  "session": "20261201_204210_14桂桥路测试1",
+  "intervals": 5,
+  "valid": 5,
+  "skip": null
+ },
+ {
+  "line": "15号线",
+  "cls": "15A01",
+  "session": "20261208_212547_15号线_往紫竹高新区_150451",
+  "intervals": 10,
+  "valid": 10,
+  "skip": null
+ },
+ {
+  "line": "18号线",
+  "cls": "18A02",
+  "session": "20261207_201123_18号线_往康文路_180551",
+  "intervals": 3,
+  "valid": 3,
+  "skip": null
+ }
+]

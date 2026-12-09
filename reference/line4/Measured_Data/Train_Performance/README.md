@@ -21,7 +21,7 @@
 | `intervals_gps.csv` | 每个站间一行：起讫站、发车时刻、运行时分、GPS 距离、最高速、最后一次制动的起始速度、区间内的保速平台 |
 | `speed_holds.csv` | 每个保速平台一行：位置（经纬度、距发车距离）、速度、持续时间 |
 
-七种车型（含本线 04A01）的对比图在 `../../../line2/Measured_Data/Train_Performance/compare_7classes.png`，取代原来的四线图。
+全车型对比见 `../../../Perf/out/Perf-3-最佳站间.pdf`（每个车型一段），全部站间见 `../../../Perf/out/Perf-1-全部站间.pdf`。
 
 ## 主要结果
 

@@ -1,0 +1,2 @@
+﻿line,cls,session,k,frm,to,run_s,imu_dist_m,official_m,scale,ratio,vmax_kmh,vavg_kmh,accel,brake,brake_start_kmh,tilt,drift,gps_cov,gps_bias,gps_rmse,gps_lag,valid,fit_ok,reasons,notes,rule,date
+3号线,03A01,20261207_193240_3号线_往江杨北路_030211,1,中潭路,上海火车站,132.2,1727.0,1727,1.002,1.0,70.4,47.0,0.83,0.362,70.4,0.0,0.0,0.83,0.0,0.0,0,True,True,IMU 补起步/停车，中段用 GPS 速度（已有记录的唯一可用站间）,,GPS+IMU,12-07
