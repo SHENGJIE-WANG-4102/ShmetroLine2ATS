@@ -151,7 +151,7 @@ export function numericProblem(sim: Sim): string | null {
 export function overnightProblem(sim: Sim): string | null {
   const places = [
     ...new Set([
-      ...overnightPlaces(sim.topo).flatMap((p) => [p.berth, p.arrivalBerth]),
+      ...overnightPlaces(sim.topo, sim.plan.dayType).flatMap((p) => [p.berth, p.arrivalBerth]),
       ...hotStandbyPlaces(sim.topo).map((p) => p.berth),
       ...sim.topo.stations.flatMap((s) => s.storageBerths),
     ]),

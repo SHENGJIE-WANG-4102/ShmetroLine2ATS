@@ -75,15 +75,16 @@ function miss(sim: Sim, c: Connection, why: string) {
   sim.log('I', '客流', `${stName(c)} 末班换乘未衔接：${why}，约 ${c.pax} 名换乘乘客滞留`, { key: `conn-${c.id}` });
 }
 
-/** A dispatcher turnback cancels or shortens a trip: its connections at the
- * calls it no longer makes are missed now instead of waiting for an arrival
- * that cannot come. */
-export function settleDroppedCalls(sim: Sim, ...trips: Trip[]) {
-  for (const trip of trips) {
+/** A dispatcher turnback or terminus change cancels or shortens a trip: its
+ * connections at the calls it no longer makes are missed now instead of
+ * waiting for an arrival that cannot come. */
+export function settleDroppedCalls(sim: Sim, ...args: (Trip | string)[]) {
+  const why = typeof args.at(-1) === 'string' ? args.pop() as string : '人工折返';
+  for (const trip of args as Trip[]) {
     const served = trip.cancelled ? new Set<number>() : new Set(effectiveStops(trip).filter(s => s.stop).map(s => s.st));
     for (const c of sim.connections) {
       if (c.trip !== trip.id || c.state !== 'pending' || served.has(c.st)) continue;
-      miss(sim, c, `${trip.no} 人工折返，不再到达${stName(c)}`);
+      miss(sim, c, `${trip.no} ${why}，不再到达${stName(c)}`);
     }
   }
 }

@@ -492,18 +492,31 @@ export const OPERATIONS = {
   depotReturns: [
     // 【假设】D178：高德淞虹路上行（往蟠祥路）全天、夜间 22:30 后 18 列，往蟠祥路的车基本不在淞虹路截下入段；
     // 截短后蟠祥路到达间隔不超过所跨原图最大间隔。
-    { depot: 'BZL', dir: 'UP', station: 'SHR', service: { terminal: 'PXL', intervalMultiplier: 1, withinOfficial: true } },
+    // 用户决定（2026-12-09）：最后一班载客到淞虹路的是 1432（23:31:19，12-08 世纪大道 PIS 先后为淞虹路、蟠祥路、
+    // 蟠祥路）。此后不再把载客车截在淞虹路：再往西的载客车照开到蟠祥路，回段车空放。revenueUntil = 1432 到站 + 2 min。
+    // days 只限工作日：12-08 是工作日；周末的最后一班载客到淞虹路本来更早（1436，22:30），套用会顶掉本该回北翟路的车。
+    { depot: 'BZL', dir: 'UP', station: 'SHR', revenueUntil: 23 * 3600 + 33 * 60, days: ['weekday'], service: { terminal: 'PXL', intervalMultiplier: 1, withinOfficial: true } },
     { depot: 'LYD', dir: 'DN', station: 'LYL' },
     // 用户决定：通常直接回库，服务需要时先到机场，再折返远东大道入库。
     // 【假设】收车后的服务间隔不超过所跨原图最大间隔的两倍，随当日原图变化。
     { depot: 'CSD', dir: 'DN', station: 'YDD', service: { terminal: 'PDA', intervalMultiplier: 2 } },
-  ] as { depot: string; dir: 'UP' | 'DN'; station: string; service?: { terminal: string; intervalMultiplier: number; withinOfficial?: boolean } }[],
-  /** 用户决定（2026-11-05，D178）：正线不过夜，全部列车夜间回车场，首班由车场在开班前空放就位。
-   * 依据：公开资料查不到 2 号线正线过夜；官方首班（龙阳路 05:20 上行、蟠祥路 05:25 下行、
-   * 机场 06:00 上行）都能由相邻车场出车担当。【假设】车队 100 列中未上线的车停在检修／列检库，
-   * 不占停车库位。D170：广兰路不存车。 */
+  ] as { depot: string; dir: 'UP' | 'DN'; station: string; revenueUntil?: number; days?: ('weekday' | 'weekend')[]; service?: { terminal: string; intervalMultiplier: number; withinOfficial?: boolean } }[],
+  /** 用户决定（2026-12-09，12-08 现场）：两列正线过夜存车，取代 D170/D178「正线不过夜」对这两处的规定。
+   * - 上海科技馆：往浦东机场方向终到上海科技馆的末班短交路车（基准 3013，23:12:48 到）清客后进站东折返线，
+   *   停在 1 道；次日由该车接一班原龙阳路出段西行（上海科技馆 05:32 发）投入运营。'origin' 标注
+   *   它接的是哪类出段车（龙阳路出段）；'terminal' 使末班到站和次日首班都由这里配对。
+   *   依据：docs/field/field-2026-12-08-night.md（视频 231421 23:14:29 车头进线、23:14:55 车尾通过、X1703 转红；
+   *   用户确认过夜）。
+   * - 广兰路：往浦东机场方向终到广兰路的末班车（基准 3021，23:44:06 到）停中间线站台过夜；次日由它接
+   *   一班广兰路西行（现为 05:35 发）。官方 05:28 西行首班仍由另一列车担当。
+   *   依据：用户 12-08 现场确认（浦东南路视频 232458/232538，终到广兰路）。
+   * 【假设】具体接哪一班由次日运行图定（现为科技馆 05:32、广兰路 05:35），不是现场观察；能推翻它的证据：次日早班车从别的
+   * 车场出车、或存车位置另有指定。其余列车夜间照旧回车场（D178）。
+   * 只排工作日：12-08 是工作日；双休日没有现场依据，仍按 D170/D178 全部回车场。 */
   overnightStabling: [
-  ] as { station: string; count: number; departure: 'UP' | 'DN'; kind: 'terminal' | 'platform' | 'origin' | 'feeder'; origin?: string; track?: 'turnback'; nightAfter?: number }[],
+    { station: 'KJG', count: 1, departure: 'UP', kind: 'terminal', origin: 'LYL', days: ['weekday'] },
+    { station: 'GLL', count: 1, departure: 'UP', kind: 'terminal', days: ['weekday'] },
+  ] as { station: string; count: number; departure: 'UP' | 'DN'; kind: 'terminal' | 'platform' | 'origin' | 'feeder'; origin?: string; track?: 'turnback'; nightAfter?: number; days?: ('weekday' | 'weekend')[] }[],
   /** D178：正线不过夜以后，中途热备（科技馆、创新中路，原为【假设】，靠夜间存车担当）取消，只留两端。 */
   // 用户决定（2026-10-28，D148）：白天大交路两端固定一列热备、只用一条折返线；
   // 高峰可先取用，峰后补回。【假设】窗口按早晚高峰划分。

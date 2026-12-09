@@ -237,18 +237,25 @@ export function lineEndTurns(dayType: DayType, st: number, arrivals: readonly nu
   return { short, spare: [...spare, ...ready] };
 }
 
-export function overnightPlaces(topo: Topology) {
-  return OPERATIONS.overnightStabling.flatMap(rule => {
+export function overnightPlaces(topo: Topology, dayType?: DayType) {
+  return OPERATIONS.overnightStabling.filter(rule => !dayType || !rule.days || rule.days.includes(dayType)).flatMap(rule => {
     const station = STATIONS.findIndex(st => st.id === rule.station);
     const st = topo.stations[station];
     return Array.from({ length: rule.count }, (_, index) => {
       const stored = stablingBerth(topo, rule.kind === 'feeder' ? st.storageBerths[index] : st.turnbackBerths[index]);
+      const platformFace = rule.kind === 'platform' && rule.track === 'turnback';
+      // A middle-track platform stores on one face and departs from the other after reversing
+      // (广兰路 中间线 124→125). A terminal place there gives the evening arrival one face and
+      // the morning departure the other; a siding (上海科技馆 147) keeps its berth and shunts to
+      // the station platform first.
+      const terminalFace = rule.kind === 'terminal' && stored !== undefined && topo.berths[stored].kind === 'platform';
       const berth = rule.kind === 'platform'
-        ? rule.track === 'turnback' ? departureBerthAfterReverse(topo, st.turnbackBerths[index], platformBerth(topo, station, rule.departure))
+        ? platformFace ? departureBerthAfterReverse(topo, st.turnbackBerths[index], platformBerth(topo, station, rule.departure))
           : platformBerth(topo, station, rule.departure)
-        : rule.kind === 'feeder' && rule.preserveService && stored !== undefined ? storageArrivalBerth(topo, stored, rule.departure) : stored;
+        : rule.kind === 'feeder' && rule.preserveService && stored !== undefined ? storageArrivalBerth(topo, stored, rule.departure)
+        : terminalFace ? departureBerthAfterReverse(topo, stored!, platformBerth(topo, station, rule.departure)) : stored;
       if (berth === undefined) throw new Error(`${STATIONS[station].name} 缺少过夜泊位 ${index + 1}`);
-      return { ...rule, station, berth, arrivalBerth: rule.kind === 'platform' && rule.track === 'turnback' ? stablingBerth(topo, st.turnbackBerths[index]) : berth };
+      return { ...rule, station, berth, arrivalBerth: platformFace || terminalFace ? stablingBerth(topo, st.turnbackBerths[index]) : berth };
     });
   });
 }
@@ -844,11 +851,34 @@ export function layoutService(ctx: PlanContext) {
   // The closing stream is counted backwards from its official final origin.
   // Only feasible slots are laid out, so no surplus first late train exists.
   const lateCount = Math.floor((OPERATIONS.lastLateEastboundDep - OPERATIONS.lastBigEastboundDep - MIN_HEADWAY) / service.lateHeadway) + 1;
+  // A declared middle-station terminus (上海科技馆) ends that late trip's service there; its car
+  // then stays at the place's overnight berth (overnightStabling) or runs home empty.
+  const lateTermini = (SIMULATION.timetable.lateTermini ?? [])
+    .filter(spec => !spec.days || spec.days.includes(ctx.dayType))
+    .map(spec => ({ from: stationIndex(spec.from), to: stationIndex(spec.to), arr: spec.arr, used: false }));
   for (let index = lateCount - 1; index >= 0; index--) {
     const departure = OPERATIONS.lastLateEastboundDep - index * service.lateHeadway;
-    const trip = addTrip('DN', 'late', W, CORE_E, buildStops(ctx, 'DN', W, CORE_E, departure, true, factorAt), true);
+    let stops = buildStops(ctx, 'DN', W, CORE_E, departure, true, factorAt);
+    let to = CORE_E;
+    const spec = lateTermini.find(s => {
+      if (s.used || s.from !== W) return false;
+      const p = stops.find(q => q.st === s.to);
+      return p !== undefined && Math.abs(p.arr - s.arr) <= 120;
+    });
+    if (spec) {
+      const k = stops.findIndex(p => p.st === spec.to);
+      if (k <= 0) issues.push({ severity: 'error', code: 'UNASSIGNED', t: departure, text: `末班终到 ${STATIONS[spec.to].name}：这一班不过该站` });
+      else {
+        spec.used = true; to = spec.to;
+        stops = stops.slice(0, k + 1).map(p => ({ ...p }));
+        stops.at(-1)!.dep = stops.at(-1)!.arr;
+      }
+    }
+    const trip = addTrip('DN', 'late', W, to, stops, true);
     if (index === 0) lastAnchors.push(trip);
   }
+  for (const spec of lateTermini) if (!spec.used)
+    issues.push({ severity: 'error', code: 'UNASSIGNED', t: spec.arr, text: `末班终到 ${STATIONS[spec.to].name}：没有匹配的末班班次（到站钟点 ±120 s）` });
   // D173: a steady single-route period sets the westbound grid's phase
   // against the eastbound one, so that neither line end keeps a car waiting
   // much beyond its turnback. Only the relative phase moves: the period's
@@ -1150,7 +1180,9 @@ export function layoutService(ctx: PlanContext) {
       shared.filter(trip => originalReferences.get(trip.id)! < closing.from - .001)));
   }
   for (const [id, trip] of trips.entries()) trip.id = id;
-  for (const place of overnightPlaces(topo).filter(place => place.kind === 'origin' || place.kind === 'platform')) {
+  // A terminal place with `origin` (上海科技馆) has no departure of its own: an existing through
+  // run is cut back to start there, as a storage place's morning train is.
+  for (const place of overnightPlaces(topo, ctx.dayType).filter(place => place.kind === 'origin' || place.kind === 'platform' || (place.kind === 'terminal' && place.origin))) {
     const candidate = trips.filter(trip => trip.stableBerth === undefined && trip.dir === place.departure
       && (place.kind === 'platform' ? trip.from === place.station
         : trip.from > place.station && !firstService.includes(trip) && !trip.locked)
@@ -1882,10 +1914,11 @@ export function clearOnToYard(ctx: PlanContext, trips: GenTrip[], block: Block, 
   const toward = (dir: TrackDir) => {
     const rules=OPERATIONS.depotReturns.filter(r => r.dir === dir
       && (options === undefined || depotIndex(ctx.topo,r.depot) === options.depot))
-      .map(r => ({depot:depotIndex(ctx.topo,r.depot),station:STATIONS.findIndex(s => s.id === r.station)}));
+      .map(r => ({depot:depotIndex(ctx.topo,r.depot),station:STATIONS.findIndex(s => s.id === r.station),
+        revenueUntil:r.days===undefined||r.days.includes(ctx.dayType)?r.revenueUntil:undefined}));
     // An explicitly selected yard may also be reached via its opposite
     // portal, with a change of ends at the entrance station.
-    if(options!==undefined)rules.push({depot:options.depot,station:entryStation(ctx.topo,options.depot,dir)});
+    if(options!==undefined)rules.push({depot:options.depot,station:entryStation(ctx.topo,options.depot,dir),revenueUntil:undefined});
     return rules.filter(r => r.station === last.to || ahead(dir, last.to, r.station))
       .sort((x,y) => Math.abs(x.station-last.to)-Math.abs(y.station-last.to))[0];
   };
@@ -1899,7 +1932,9 @@ export function clearOnToYard(ctx: PlanContext, trips: GenTrip[], block: Block, 
   for (let wait = ahead1 && last.revenue ? Math.max(30, OPERATIONS.terminalClearS ?? 0) : 30; wait <= 180; wait += 10) {
     const start = Math.max(last.stops.at(-1)!.arr+turn,options?.notBefore??-Infinity)+wait;
     const stops = buildStops(ctx,dir,last.to,rule.station,start,CARRY_MOVES,1);
-    const revenue=CARRY_MOVES&&carryingStops(stops,dir,openers);
+    // past the declared last revenue train no run to that terminal carries anybody (D271)
+    const revenue=CARRY_MOVES&&carryingStops(stops,dir,openers)
+      && !(rule.revenueUntil!==undefined&&stops.at(-1)!.arr>rule.revenueUntil);
     if(!CARRY_MOVES){if(ahead1)stops[0].stop=false;stops.at(-1)!.stop=false;}
     if(CARRY_MOVES&&!revenue&&passesOpenStation(stops,dir,openers))continue;
     if (!index.clear(stops,dir)) continue;
@@ -2038,7 +2073,7 @@ export function applyOverlay(ctx: PlanContext, plan: Plan, preset: { id: string;
   for (const block of plan.blocks) {
     if (block.end.kind !== 'stable' || block.end.berth === undefined || block.train !== undefined && !live?.canExtend(block.id, block.trips.at(-1)!)) continue;
     const end = block.end, last = block.trips.map(id => trips[id]).filter(t => !t.cancelled).at(-1);
-    const place = overnightPlaces(ctx.topo).find(p => p.arrivalBerth === end.berth);
+    const place = overnightPlaces(ctx.topo, ctx.dayType).find(p => p.arrivalBerth === end.berth);
     if (!last || !place || ctx.topo.berths[end.berth!].kind !== 'platform' || last.to < Math.min(a,b) || last.to > Math.max(a,b)
       || preset.to < last.stops.at(-1)!.arr - 1800 || last.stops.at(-1)!.arr < (live?.now ?? OPENING.dayStart)) continue;
     const move = clearOnToYard(ctx, trips, block, last);
@@ -3502,10 +3537,9 @@ export function validatePlan(ctx: PlanContext, plan: Plan, checkDepotStock = tru
   }
   // Line stabling (正线存车) must hold as many trains at night as leave it in
   // the morning, or the next day starts a train short.
-  const overnight = new Map<string, number>();
-  for (const place of OPERATIONS.overnightStabling) overnight.set(place.station, (overnight.get(place.station) ?? 0) + place.count);
-  for (const [id, n] of overnight) {
-    const st = STATIONS.findIndex(x => x.id === id);
+  const overnight = new Map<number, number>();
+  for (const place of overnightPlaces(topo, ctx.dayType)) overnight.set(place.station, (overnight.get(place.station) ?? 0) + 1);
+  for (const [st, n] of overnight) {
     // Cars actually there at night: live deliveries, plus a cancelled morning
     // car that never left its berth.
     const off = (b: Block) => b.trips.every(id => plan.trips[id].cancelled);

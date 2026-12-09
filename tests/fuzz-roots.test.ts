@@ -1045,7 +1045,7 @@ describe('weather command contract',()=>{
       sectionUnlock:{c:'sectionUnlock',section:0},setTsr:{c:'setTsr',sections:[0],kmh:40},cancelTsr:{c:'cancelTsr',sections:[0]},
       platformHold:{c:'platformHold',platform:0,on:false},platformSkip:{c:'platformSkip',platform:0,on:false},platformEsp:{c:'platformEsp',platform:0,on:false},
       psdBypass:{c:'psdBypass',platform:0,on:false},trainHold:{c:'trainHold',train,on:false},trainSkip:{c:'trainSkip',train,station:0,on:false},
-      turnback:{c:'turnback',train,station:0},withdraw:{c:'withdraw',train},recoverService:{c:'recoverService',train},
+      turnback:{c:'turnback',train,station:0},changeTerminus:{c:'changeTerminus',train,station:0},withdraw:{c:'withdraw',train},recoverService:{c:'recoverService',train},
       exchangeDuty:{c:'exchangeDuty',train,with:rear.id},standby:{c:'standby',train},authRM:{c:'authRM',train},ebRelease:{c:'ebRelease',train},
       trainLevel:{c:'trainLevel',train,level:'AUTO'},trainDto:{c:'trainDto',train,on:true},door:{c:'door',train,side:'L'},lineAto:{c:'lineAto',on:false},
       rescue:{c:'rescue',failed:rear.id,rescuer:train},addTrain:{c:'addTrain',depot:0,dir:'DN',to:30,time:sim.t+3600},

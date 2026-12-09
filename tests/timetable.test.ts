@@ -319,17 +319,15 @@ describe('D73 calibrated service anchors', () => {
     expect(live.filter(t => t.dir === 'UP' && t.from === 22 && t.stops[0].dep > H(23, 2))).toHaveLength(0);
   });
   it('stables the last revenue arrivals at the terminal overnight stations', () => {
-    // D178 用户决定: no main-line overnight trains; the data says how many stand where
-    const night = (st: number) => OPERATIONS.overnightStabling.filter(p => p.kind === 'terminal' && STATIONS.findIndex(x => x.id === p.station) === st).reduce((n, p) => n + p.count, 0);
-    for (const [st, count] of [[0, night(0)], [30, night(30)]]) {
+    // 2026-12-09 用户决定: 上海科技馆、广兰路只在工作日正线过夜；这一天(weekday)的泊位表说停几列。
+    const night = (st: number) => overnightPlaces(sim.topo, 'weekday').filter(p => p.kind === 'terminal' && p.station === st).length;
+    for (const [st, count] of [[0, night(0)], [30, night(30)], [STATIONS.findIndex(st => st.id === 'GLL'), night(STATIONS.findIndex(st => st.id === 'GLL'))]]) {
       const expected = live.filter(t => t.to === st).sort((a, b) => b.stops.at(-1)!.arr - a.stops.at(-1)!.arr)
         .slice(0, count).map(t => t.id).sort((a, b) => a - b);
       const actual = sim.plan.blocks.filter(b => b.end.kind === 'stable' && b.end.station === st)
         .map(b => b.trips.at(-1)!).sort((a, b) => a - b);
       expect(actual, STATIONS[st].name).toEqual(expected);
     }
-    const gll = STATIONS.findIndex(st => st.id === 'GLL');
-    expect(sim.plan.blocks.filter(b => b.end.kind === 'stable' && b.end.station === gll)).toEqual([]);
   });
   it('matches every published first/last minute within two minutes, including terminal arrivals', () => {
     for (const [st, row] of FIRST_LAST.entries()) {
@@ -481,8 +479,9 @@ describe('D72 timetable structure', () => {
         expect(t!.revenue).toBe(true);
         expect(t!.stops.filter(s => s.stop && s.noBoard && s.st !== t!.to).map(s => STATIONS[s.st].id), `${from} ${dir}`).toEqual([]);
       }
-      // D178 用户决定: no main-line overnight trains (OPERATIONS.overnightStabling)
-      expect(plan.blocks.filter(b => b.start.kind === 'stable')).toHaveLength(OPERATIONS.overnightStabling.reduce((n, p) => n + p.count, 0));
+      // 2026-12-09 用户决定: 上海科技馆、广兰路两处正线存车只排工作日（12-08 现场是工作日）；
+      // 另一日型仍按 D178 全部回车场，存车数由当天生效的泊位表决定。
+      expect(plan.blocks.filter(b => b.start.kind === 'stable')).toHaveLength(overnightPlaces(topo, dayType).length);
       const gll = STATIONS.findIndex(st => st.id === 'GLL');
       for (const [dir, dep] of [['UP', H(5, 28)], ['DN', H(6)]] as const) {
         const first = opener(dir, 'GLL', dep)!;
@@ -504,17 +503,20 @@ describe('D72 timetable structure', () => {
       }
       sim.step(); sim.step();
       expect(sim.integrity.violations).toHaveLength(0);
-      expect(plan.blocks.filter(b => b.start.kind === 'stable' && b.start.station === gll
-        || b.end.kind === 'stable' && b.end.station === gll)).toEqual([]);
+      const gllNight = plan.blocks.filter(b => b.start.kind === 'stable' && b.start.station === gll
+        || b.end.kind === 'stable' && b.end.station === gll);
+      expect(gllNight.filter(b => b.start.kind === 'stable' && b.start.station === gll)).toHaveLength(dayType === 'weekday' ? 1 : 0);
+      expect(gllNight.filter(b => b.end.kind === 'stable' && b.end.station === gll)).toHaveLength(dayType === 'weekday' ? 1 : 0);
       expect(yardNeed(topo, plan).every((n, d) => n <= topo.depots[d].capacity)).toBe(true);
       expect(sim.depotStock.every((n, d) => n <= topo.depots[d].capacity)).toBe(true);
       expect(fmtIssues(validatePlan(sim.planCtx, plan))).toBe('');
     });
-    it(`${dayType}: leaves no GLL stabling reservation and retains its one-train turnback capacity`, () => {
+    it(`${dayType}: keeps the GLL stabling reservation only on the day type with field evidence`, () => {
       const sim = make(dayType), { plan, topo } = sim;
       const gll = STATIONS.findIndex(st => st.id === 'GLL');
-      expect(overnightPlaces(topo).filter(place => place.station === gll)).toEqual([]);
-      expect(storageOccupancy(topo, plan).filter(hold => hold.station === gll && hold.morning !== undefined)).toEqual([]);
+      // 2026-12-09 用户决定: 12-08 工作日现场，广兰路末班停中间线过夜；只排工作日。
+      expect(overnightPlaces(topo, dayType).filter(place => place.station === gll)).toHaveLength(dayType === 'weekday' ? 1 : 0);
+      expect(storageOccupancy(topo, plan).filter(hold => hold.station === gll && hold.morning === true)).toHaveLength(dayType === 'weekday' ? 1 : 0);
       expect(terminalOverflows(topo, gll, [{from:0,to:100},{from:50,to:150}]))
         .toContainEqual({t:50,cur:2,cap:1});
     });
@@ -565,7 +567,7 @@ describe('timetable validator', () => {
         for (let t = 11 * 3600; t < 14 * 3600; t += 60) expect(busy(t)).toBeLessThanOrEqual(3);
       }
       const places = storageOccupancy(topo, plan);
-      for (const p of overnightPlaces(topo)) {
+      for (const p of overnightPlaces(topo, dayType)) {
         expect(plan.blocks.filter(b => b.start.kind === 'stable' && b.start.berth === p.berth)).toHaveLength(1);
         expect(plan.blocks.filter(b => b.end.kind === 'stable' && b.end.berth === p.arrivalBerth)).toHaveLength(1);
       }

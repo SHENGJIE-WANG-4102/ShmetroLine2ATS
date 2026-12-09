@@ -83,6 +83,9 @@ export interface TimetableData {
   columnOwners?: { column: string; station: string; from: string }[];
   /** published last trains that end short of the stream's route (往安亭 末班): one revenue trip each, at the official minute */
   lastRuns?: { dir: TrackDir; from: string; to: string; dep: number }[];
+  /** late trips of the closing stream that terminate at a middle turnback station (上海科技馆): the passenger
+   * trip ends at `to` (`arr`, ±120 s), then the car runs on to its overnight place or its yard. */
+  lateTermini?: { from: string; to: string; arr: number; days?: DayType[] }[];
   openingGuards: { station: string; dir: TrackDir; until: number }[];
   closingDepotMoves: { station: string; dir: TrackDir; depot: string }[];
   /** Pre-service track patrols (巡道车): out of `depot` before the first trains, empty and

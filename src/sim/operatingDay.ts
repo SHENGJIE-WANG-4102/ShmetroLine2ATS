@@ -7,7 +7,9 @@
  */
 import { describeTask, type Sim } from './engine';
 import { DAY_STATE, DAILY_ALARM_KEY } from './state';
-import { yardCount, dayNumber } from './yard';
+import { yardCount, dayNumber, putVehicle, takeVehicle } from './yard';
+import { overnightPlaces } from './timetable';
+import { STATIONS } from '../data/current';
 import { dateLabel, dayTypeOf, isoDate, parseIso } from './calendar';
 import type { Block, Possession, SimConfig, StopTask, Task, Train, Trip } from './model';
 import { copyWaitAlternatives } from './halt';
@@ -51,6 +53,61 @@ export function unfinishedAtRollover(sim: Sim): string[] {
 export function standsAt(sim: Sim, tr: Train, id: number): boolean {
   const b = sim.topo.berths[id];
   return tr.link === b.link && Math.abs((tr.off - tr.dir * tr.len / 2) - (b.offset - b.dir * tr.len / 2)) < 5;
+}
+
+/**
+ * Reconcile last night's line storage with today's plan (D273). The two day
+ * types need not store at the same places: a stored car whose place today's
+ * plan does not use goes back to a yard during the night, and a stable start
+ * with no carried car standing there takes a spare car from a yard, as the
+ * opening day does. Both keep the fleet accounted for and keep a parked car
+ * off a berth that today's service needs.
+ */
+export function reconcileStabling(sim: Sim, from: Sim) {
+  const today = overnightPlaces(sim.topo, sim.plan.dayType);
+  const yesterday = overnightPlaces(from.topo, from.plan.dayType);
+  if (!today.length && !yesterday.length) return;
+  const nearest = (station: number) => {
+    const chain = sim.topo.stations[station].chain;
+    return sim.topo.depots.map((d, i) => ({ i, apart: Math.abs(sim.topo.stations[d.station].chain - chain) }))
+      .sort((a, b) => a.apart - b.apart || a.i - b.i).map(x => x.i);
+  };
+  const at = (tr: Train, place: { berth: number; arrivalBerth: number }) =>
+    standsAt(sim, tr, place.berth) || standsAt(sim, tr, place.arrivalBerth);
+  const idle = sim.trainList.filter(t => (t.block < 0 || sim.blockDone.has(t.block)) && !t.tasks.length && t.v < .05 && !t.failed);
+  const starts = (place: { station: number; berth: number; arrivalBerth: number }) =>
+    sim.plan.blocks.some(b => b.start.kind === 'stable' && b.start.station === place.station
+      && (b.start.berth === place.berth || b.start.berth === place.arrivalBerth));
+  const used = today.filter(starts);
+  const kept = new Set<Train>();
+  for (const place of used) {
+    const car = idle.find(t => !kept.has(t) && at(t, place));
+    if (car) kept.add(car);
+  }
+  for (const tr of idle) {
+    if (kept.has(tr)) continue;
+    const place = yesterday.find(p => at(tr, p));
+    if (!place || used.some(p => p.station === place.station)) continue;
+    const depot = nearest(place.station)[0];
+    sim.removeTrain(tr);
+    putVehicle(sim, depot, tr.vehicle);
+    sim.log('I', '车辆', `${tr.vehicle} 在${STATIONS[place.station].name}正线存车，今日不用，夜间回${sim.topo.depots[depot].name}`, { key: `stabling-return-${tr.vehicle}` });
+  }
+  for (const place of used) {
+    if (sim.trainList.some(t => at(t, place))) continue;
+    // a car was expected at this place last night: its absence is an operational
+    // loss, not a day-type gap, and D157 already cancels/relieves that duty
+    if (yesterday.some(p => p.station === place.station)) continue;
+    const stable = sim.plan.blocks.find(b => b.start.kind === 'stable' && b.start.station === place.station && b.start.berth === place.berth);
+    for (const depot of nearest(place.station)) {
+      if (!yardCount(sim.yards[depot])) continue;
+      const vehicle = takeVehicle(sim, depot, stable);
+      if (!vehicle) continue;
+      sim.stabledPool.push(vehicle);
+      sim.log('I', '车辆', `${STATIONS[place.station].name}存车位今日无车，${vehicle} 夜间从${sim.topo.depots[depot].name}调到存车位`, { key: `stabling-send-${place.station}` });
+      break;
+    }
+  }
 }
 
 /**

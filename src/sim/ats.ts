@@ -10,7 +10,7 @@ import type { Sim } from './engine';
 import { cancelTrip, type Block, type DoorSide, type DepotTask, type Plan, type ReverseTask, type StopTask, type Task, type Train, type Trip, type TrackDir } from './model';
 import { settleDroppedCalls } from './connections';
 import type { Dir, Topology, TrackPoint, RouteStep } from './topology';
-import { berthFits, nextLink, signalAtEntry, travelDirection, ahead, chainAhead, terminalsAhead, linkChain, reversedBerthPoint, occupiedTurnbackBerth, stablingBerth, lineEnd } from './topology';
+import { berthFits, nextLink, nextStations, signalAtEntry, travelDirection, ahead, chainAhead, terminalsAhead, linkChain, reversedBerthPoint, occupiedTurnbackBerth, stablingBerth, lineEnd } from './topology';
 import { cancelRoute as cancelInterlockedRoute, swPos, trySetRoute, releaseRoute, approachLocked, bindRouteApproach, committedTrain, relockRescueApproach, signalPassed, type CmdResult } from './interlocking';
 import { computeBody, followerLate, reverseTrain, goalBerth, stopError, berthError, moveBack, rescueRouteReady, reversePermission, retreatRouteBlocker, withdrawAuthority } from './movement';
 import { takeVehicle, putVehicle, peekVehicle } from './yard';
@@ -575,7 +575,7 @@ function spawnStabled(sim: Sim, b: Block) {
   const idle = sim.trainList.filter(t => (t.block < 0 || sim.blockDone.has(t.block)) && !t.tasks.length && t.v < .05 && !t.failed);
   const own = b.start.berth;
   const candidates = own !== undefined
-    ? [own, ...overnightPlaces(topo).filter(p => p.berth === own).map(p => p.arrivalBerth)]
+    ? [own, ...overnightPlaces(topo, sim.plan.dayType).filter(p => p.berth === own).map(p => p.arrivalBerth)]
     : [places[rank], ...places].filter((id): id is number => id !== undefined);
   const adopt = candidates.map(id => idle.find(t => standsAt(sim, t, id))).find(t => t !== undefined);
   if (adopt) {
@@ -1981,6 +1981,36 @@ export function turnbackOptions(sim: Sim, tr: Train): number[] {
   return stationsAhead(sim, tr).filter((s) => turnbackAt(sim.topo, s, d) !== null);
 }
 
+/** Legal 改终点 targets: calls still ahead in the current trip, and — on the
+ * trip that ends its circulation — the next station beyond its planned end.
+ * A trip with a follow-on duty is not offered: the command only retargets the
+ * trip that ends the circulation (mid-duty work belongs to 人工折返/退出服务). */
+export function terminusOptions(sim: Sim, tr: Train): number[] {
+  const raw = tr.tripId >= 0 ? sim.plan.trips[tr.tripId] : undefined;
+  if (!raw || raw.cancelled || raw.completed || !tr.inService) return [];
+  const trip = effectiveTrip(raw);
+  if (!trip) return [];
+  const block = tr.block >= 0 ? sim.plan.blocks[tr.block] : undefined;
+  const idx = block ? block.trips.indexOf(raw.id) : -1;
+  if (!block || idx < 0) return [];
+  const nextLive = block.trips.slice(idx + 1).some(id => {
+    const t = sim.plan.trips[id];
+    return t && !t.cancelled && !t.completed;
+  });
+  if (nextLive) return [];
+  const stops = effectiveStops(raw);
+  const lastIdx = tr.lastCompletedCall?.trip === raw.id ? tr.lastCompletedCall.stopIndex : -1;
+  const nextStop = tr.tasks.find((t): t is StopTask => t.k === 'stop' && t.trip === raw.id && (t.revenue || t.stopIndex !== undefined));
+  const aheadSet = new Set(stationsAhead(sim, tr));
+  const out = stops.filter((s, i) => i > lastIdx && i < stops.length - 1 && s.stop && (aheadSet.has(s.st) || nextStop?.station === s.st))
+    .map(s => s.st);
+  if (!raw.cut) {
+    const beyond = nextStations(trip.dir, trip.to, sim.topo.stations.length)[0];
+    if (beyond !== undefined && !out.includes(beyond)) out.push(beyond);
+  }
+  return out;
+}
+
 /** Follow only the registered route selected for this movement. Live switch
  * positions, occupancy and faults are deliberately left to normal ARS. */
 function turnbackPath(sim: Sim, point: TrackPoint, goal: number, incoming: readonly RouteStep[], route?: number) {
@@ -2048,8 +2078,10 @@ function existingTurnbackSatisfied(sim: Sim, tr: Train, station: number): boolea
 }
 
 /** Preview the actual retargeted arrival and selected reverse, then verify
- * each phase through the opposite platform before changing the live plan. */
-function turnbackCandidateProblem(sim: Sim, tr: Train, tasks: Task[]): string | undefined {
+ * each phase through the opposite platform before changing the live plan.
+ * `needTurn` false checks a plain continuation (改终点), which may never
+ * reverse. */
+function turnbackCandidateProblem(sim: Sim, tr: Train, tasks: Task[], needTurn = true): string | undefined {
   let point: TrackPoint = { link: tr.link, off: tr.off, dir: tr.dir };
   let history: readonly RouteStep[] = tr.hist;
   let first = true, reversed = false, previousTurn: { berth: number; station: number } | undefined;
@@ -2073,7 +2105,7 @@ function turnbackCandidateProblem(sim: Sim, tr: Train, tasks: Task[]): string | 
       reversed = true; previousTurn = { berth, station: task.station };
     }
   }
-  return reversed ? undefined : '没有可用的换端任务';
+  return needTurn && !reversed ? '没有可用的换端任务' : undefined;
 }
 
 /** A skipped or overrun call never reaches this completion path. */
@@ -2247,6 +2279,106 @@ export function cmdTurnback(sim: Sim, tr: Train, station: number) {
   setTripFromTasks(sim, tr);
   sim.planDirty = true;
   return { ok: true, msg: `列车 ${trainLabel(tr)} 人工折返于 ${STATIONS[station].name}${adj ? `，折返后担当 ${adj.no}` : '，折返后回段'}` };
+}
+
+/** 调度改终点: the current passenger trip ends at `station`. The plan trip
+ * carries the change (a cut for a call still ahead of the train, appended
+ * through calls for one beyond its end), so destinations and passenger
+ * alighting follow at once. The physical tail is rebuilt from the new
+ * terminus: an earlier terminus keeps the circulation's planned ending (the
+ * car runs on empty), an extension ends the circulation and takes the nearest
+ * depot ahead — the block's original ending was planned from the old terminus
+ * and need not be reachable from the new one. */
+export function cmdChangeTerminus(sim: Sim, tr: Train, station: number): CmdResult {
+  const { topo, plan } = sim;
+  if (rescuePending(tr)) return { ok: false, msg: '列车正参与救援，连挂前不能改终点', reasonCode: 'RESCUE_PENDING' };
+  if (!tr.inService) return { ok: false, msg: `列车 ${trainLabel(tr)} 当前不载客，不能改终点`, reasonCode: 'TERMINUS_NOT_IN_SERVICE' };
+  const raw = tr.tripId >= 0 ? plan.trips[tr.tripId] : undefined;
+  if (!raw || raw.cancelled || raw.completed) return { ok: false, msg: `列车 ${trainLabel(tr)} 没有可改终点的载客车次`, reasonCode: 'TERMINUS_NO_TRIP' };
+  const trip = effectiveTrip(raw);
+  if (!trip) return { ok: false, msg: `列车 ${trainLabel(tr)} 没有可改终点的载客车次`, reasonCode: 'TERMINUS_NO_TRIP' };
+  const d = dirOf(tr, topo);
+  if (d !== trip.dir) return { ok: false, msg: '列车运行方向与车次方向不一致，不能改终点', reasonCode: 'TERMINUS_DIRECTION' };
+  const block = tr.block >= 0 ? plan.blocks[tr.block] : undefined;
+  if (!block) return { ok: false, msg: `列车 ${trainLabel(tr)} 没有车底交路，不能改终点`, reasonCode: 'TERMINUS_NO_BLOCK' };
+  const idx = block.trips.indexOf(raw.id);
+  const nextLive = block.trips.slice(idx + 1).map(id => plan.trips[id]).find(t => t && !t.cancelled && !t.completed);
+  if (nextLive) return { ok: false, msg: '该车次后还有接续车次，改终点会使后续交路无车；请用人工折返或退出服务', reasonCode: 'TERMINUS_CONTINUATION' };
+  const stops = effectiveStops(raw);
+  const lastIdx = tr.lastCompletedCall?.trip === raw.id ? tr.lastCompletedCall.stopIndex : -1;
+  const pending = remainingStart(raw, tr);
+  if (pending === undefined) return { ok: false, msg: `列车 ${trainLabel(tr)} 已没有待办停站，不能改终点`, reasonCode: 'TERMINUS_NO_CALL' };
+  const nextStop = tr.tasks.find((t): t is StopTask => t.k === 'stop' && t.trip === raw.id && (t.revenue || t.stopIndex !== undefined));
+  const aheadSet = new Set(stationsAhead(sim, tr));
+  const current = stops.findIndex((s, i) => i > lastIdx && s.st === station);
+  const beyond = ahead(trip.dir, trip.to, station);
+  if (current < 0 && !beyond)
+    return { ok: false, msg: `${STATIONS[station].name} 不在 ${trainLabel(tr)} 的前方车次路径上`, reasonCode: 'TERMINUS_UNREACHABLE' };
+  if (current >= 0 && !(aheadSet.has(station) || nextStop?.station === station))
+    return { ok: false, msg: `${STATIONS[station].name} 已在列车后方`, reasonCode: 'TERMINUS_BEHIND' };
+  if (current === stops.length - 1)
+    return { ok: true, msg: `列车 ${trainLabel(tr)} 终点已是 ${STATIONS[station].name}`, reasonCode: 'TERMINUS_ALREADY' };
+  if (current < 0 && raw.cut)
+    return { ok: false, msg: '已截短的车次不能再延长，请恢复原车次后再办理', reasonCode: 'TERMINUS_CUT' };
+  // Build the changed trip and its physical tail on a plan copy. No live
+  // object is touched until the whole tail passes reachability.
+  const candidatePlan: Plan = { ...plan, trips: [...plan.trips], blocks: [...plan.blocks] };
+  const candidateBlock: Block = { ...block, trips: [...block.trips] };
+  let candidateTrip: Trip, spliceIndex: number, onwardToDepot = false;
+  if (current >= 0) {
+    candidateTrip = { ...raw, cut: { station, stopIndex: current, cause: 'terminus' } };
+    spliceIndex = current;
+  } else {
+    // beyond the trip's end: run on through the calls to the new terminus
+    const last = trip.stops.at(-1)!;
+    const depAt = last.arr + Math.max(30, (last.dep ?? last.arr) - last.arr);
+    const extra = buildStops(sim.planCtx, trip.dir, trip.to, station, depAt, trip.revenue, 1).slice(1);
+    if (!extra.length) return { ok: false, msg: `无法生成 ${STATIONS[trip.to].name}—${STATIONS[station].name} 的延长任务`, reasonCode: 'TERMINUS_UNREACHABLE' };
+    candidateTrip = { ...raw, to: station, stops: [...trip.stops.slice(0, -1), { ...last, dep: depAt }, ...extra] };
+    spliceIndex = pending;
+    onwardToDepot = true;
+    candidateBlock.end = { kind: 'none' };
+  }
+  candidatePlan.trips[raw.id] = candidateTrip;
+  candidatePlan.blocks[block.id] = candidateBlock;
+  const rebuilt = blockTasks(topo, candidatePlan, candidateBlock, idx);
+  if (onwardToDepot) {
+    const depot = nearestDepot(sim, station, trip.dir);
+    const entry = topo.depots[depot].portals.entry[trip.dir].station;
+    if (entry !== station && !ahead(trip.dir, station, entry))
+      return { ok: false, msg: `${STATIONS[station].name} 前方没有可达车辆段，不能延长到该站`, reasonCode: 'TERMINUS_UNREACHABLE' };
+    depotTasks(topo, depot, trip.dir, rebuilt);
+  }
+  const splice = rebuilt.findIndex(t => t.k === 'stop' && t.trip === raw.id && t.stopIndex === spliceIndex);
+  if (splice < 0) return { ok: false, msg: '无法生成改终点后的停站任务', reasonCode: 'TERMINUS_UNREACHABLE' };
+  const tail = rebuilt.slice(splice);
+  // Keep the tasks the train has not yet passed; a planned pass-through call
+  // has no task, so its new stop is inserted before the next later call.
+  const before = current >= 0
+    ? (() => {
+        const at = tr.tasks.findIndex(t => t.k === 'stop' && t.trip === raw.id && t.stopIndex === current);
+        if (at >= 0) return at;
+        const later = tr.tasks.findIndex(t => t.k === 'stop' && t.trip === raw.id && (t.stopIndex ?? Infinity) > current);
+        return later >= 0 ? later : 0;
+      })()
+    : tr.tasks.findIndex(t => t.k === 'stop' && t.trip === raw.id && t.stopIndex === pending);
+  if (before < 0) return { ok: false, msg: '找不到列车当前停站任务，不能改终点', reasonCode: 'TERMINUS_NO_CALL' };
+  const tasks = [...tr.tasks.slice(0, before), ...tail];
+  const problem = turnbackCandidateProblem(sim, tr, tasks, false);
+  if (problem) return { ok: false, msg: `列车 ${trainLabel(tr)} 无法改终点到 ${STATIONS[station].name}：${problem}`, reasonCode: 'TERMINUS_UNREACHABLE' };
+  // The candidate passed: commit. A cut replaces only the runtime endpoint;
+  // an extension rewrites this trip's stop list (a new array, so checkpoints
+  // keep the old one).
+  if (current >= 0) raw.cut = candidateTrip.cut;
+  else { raw.to = candidateTrip.to; raw.stops = candidateTrip.stops; }
+  tr.tasks = tasks;
+  const keep = new Set(tr.tasks.flatMap(t => t.k === 'stop' ? [t.berth] : []));
+  for (const [berth, train] of sim.berthRes) if (train === tr.id && !keep.has(berth)) sim.berthRes.delete(berth);
+  settleDroppedCalls(sim, raw, `改终点至${STATIONS[station].name}`);
+  setTripFromTasks(sim, tr);
+  sim.planRev++;
+  sim.planDirty = true;
+  return { ok: true, msg: `列车 ${trainLabel(tr)} 终点改为 ${STATIONS[station].name}` };
 }
 
 function estimateRun(sim: Sim, tr: Train, station: number): number {

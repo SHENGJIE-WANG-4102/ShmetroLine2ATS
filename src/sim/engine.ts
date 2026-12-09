@@ -24,12 +24,12 @@ import {
 import { updateTrainMotion, indexBodies, refreshAuthority, withdrawAuthority } from './movement';
 import {
   buildRouteTable, type RouteTable, spawnDue, updateTrainTasks, runARS, driverRM, recordTrace,
-  cmdTrainHold, cmdSkip, cmdTurnback, cmdWithdraw, cmdRecoverService, cmdExchangeDuty, cmdAuthRM, cmdRescue, trainLabel,
+  cmdTrainHold, cmdSkip, cmdTurnback, cmdChangeTerminus, cmdWithdraw, cmdRecoverService, cmdExchangeDuty, cmdAuthRM, cmdRescue, trainLabel,
   extendTrainTasks, driverDoor, platformSide, doorEnable, atoButton,
 } from './ats';
 import { stopError } from './movement';
 import { initYards, vehicleName, initVehicles, maintainFleet, arrangeYard } from './yard';
-import { carryWorld, carryTrains, availableStock } from './operatingDay';
+import { carryWorld, carryTrains, availableStock, reconcileStabling } from './operatingDay';
 import { capture, type Checkpoint } from './state';
 import { radioTick, answerCall, type CallSpec } from './radio';
 import { dispatcherTick, newDispatcher, type DispatcherState } from './dispatcher';
@@ -271,6 +271,9 @@ export class Sim {
     if (from) {
       this.config = { ...this.config, depotStock: stock };
       carryTrains(this, from);
+      // Line storage may differ by day type: return a car today's plan does not use,
+      // and send a spare to a stable start that no carried car reaches.
+      reconcileStabling(this, from);
     }
     // Opening workshop admissions can free a car away from an overfull
     // individual track. Arrange the ready stock against the published duties.
@@ -637,6 +640,7 @@ export class Sim {
       case 'exchangeDuty': return this.withTrain(cmd.train, tr => cmdExchangeDuty(this, tr, cmd.with));
       case 'standby': return this.withTrain(cmd.train, tr => cmdStandbyRelief(this, tr));
       case 'turnback': return this.withTrain(cmd.train, (tr) => cmdTurnback(this, tr, cmd.station));
+      case 'changeTerminus': return this.withTrain(cmd.train, (tr) => cmdChangeTerminus(this, tr, cmd.station));
       case 'withdraw': return this.withTrain(cmd.train, (tr) => cmdWithdraw(this, tr, cmd.reason));
       case 'authRM': return this.withTrain(cmd.train, (tr) => cmdAuthRM(this, tr, cmd.signal));
       case 'ebRelease': return this.withTrain(cmd.train, (tr) => authoriseEBRelease(this, tr, '调度'));
@@ -942,6 +946,7 @@ export function describeCommand(sim: Sim, cmd: Command): string {
     case 'trainHold': return `${cmd.on ? '扣车' : '放行'} ${tn(cmd.train)}`;
     case 'trainSkip': return `跳停 ${tn(cmd.train)} ${STATIONS[cmd.station].name}`;
     case 'turnback': return `人工折返 ${tn(cmd.train)} @${STATIONS[cmd.station].name}`;
+    case 'changeTerminus': return `改终点 ${tn(cmd.train)} → ${STATIONS[cmd.station].name}`;
     case 'recoverService': return `故障恢复接续 ${tn(cmd.train)}`;
     case 'exchangeDuty': return `车次调整 ${tn(cmd.train)} ↔ ${tn(cmd.with)}`;
     case 'standby': return `备车接替 ${tn(cmd.train)}`;

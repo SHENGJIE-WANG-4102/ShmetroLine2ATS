@@ -167,6 +167,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     // Keep the origin departure as a closed-door timing task after turning.
     // Otherwise task generation skips the scheduled departure altogether.
     stops[0].stop = true;
+    stops[0].noBoard = true;
     return stops;
   };
   /** the boarding calls of the base service per station and direction, in order: the stream a move running in service joins */
@@ -272,7 +273,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
 
   // ---- the yards: depots and line storage places
   const yards: Yard[] = topo.depots.map((dp, d) => ({ id: d, depot: d, station: -1, stock: Math.min(ctx.initialStock?.[d] ?? dp.capacity, dp.capacity), sent: 0, name: dp.name }));
-  for (const place of overnightPlaces(topo)) {
+  for (const place of overnightPlaces(topo, ctx.dayType)) {
     if (place.kind !== 'feeder') continue;
     const berth = topo.berths[place.berth], link = topo.links[berth.link];
     yards.push({ id: yards.length, depot: -1, station: place.station, berth: place.berth, night: place.arrivalBerth, stock: 1, sent: 0, after: place.nightAfter,
@@ -280,7 +281,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   }
   // A line storage place (kind 'origin') whose morning cars are already
   // requests (stableStarts) only takes its cars back at night.
-  for (const place of overnightPlaces(topo)) {
+  for (const place of overnightPlaces(topo, ctx.dayType)) {
     if (place.kind !== 'origin') continue;
     const berth = topo.berths[place.arrivalBerth], link = topo.links[berth.link];
     yards.push({ id: yards.length, depot: -1, station: place.station, berth: place.arrivalBerth, night: place.arrivalBerth, stock: 0, sent: 1, after: place.nightAfter,

@@ -109,14 +109,16 @@ describe('ordinary near turnback and deep physical storage roles', () => {
   });
 
   it('maps overnight and hot standby to deep points without adding storage allocations', () => {
-    const night = timetable.overnightPlaces(topo), hot = timetable.hotStandbyPlaces(topo);
-    expect(night).toHaveLength(data.OPERATIONS.overnightStabling.reduce((sum, rule) => sum + rule.count, 0));
-    // D178 用户决定: no main-line overnight trains; only the two line-end spares (D148)
-    expect(night).toHaveLength(0);
+    const night = timetable.overnightPlaces(topo, 'weekday'), hot = timetable.hotStandbyPlaces(topo);
+    expect(night).toHaveLength(data.OPERATIONS.overnightStabling
+      .filter(rule => !rule.days || rule.days.includes('weekday')).reduce((sum, rule) => sum + rule.count, 0));
+    // D273 用户决定(2026-12-09): 工作日两处正线过夜——科技馆折返线 147、广兰路中间线 124→125；
+    // 双休日仍按 D178 全部回车场，正线不过夜。
+    expect(timetable.overnightPlaces(topo, 'weekend')).toHaveLength(0);
     expect(hot).toHaveLength(data.OPERATIONS.hotStandby.length);
     expect(hot).toHaveLength(2);
     expect(night.map(place => [place.station, place.berth, place.arrivalBerth]))
-      .toEqual(timetable.overnightPlaces(oldPoints).map(place => [place.station, place.berth, place.arrivalBerth]));
+      .toEqual(timetable.overnightPlaces(oldPoints, 'weekday').map(place => [place.station, place.berth, place.arrivalBerth]));
     expect(hot.map(place => [place.station, place.berth]))
       .toEqual(timetable.hotStandbyPlaces(oldPoints).map(place => [place.station, place.berth]));
     const pxl = topo.stations.find(st => st.id === 'PXL')!;

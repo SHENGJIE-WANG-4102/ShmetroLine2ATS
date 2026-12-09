@@ -237,6 +237,10 @@ export const SIMULATION: SimulationData = {
     // （零余量）加最短停站仍晚 1 s；末班在远东大道→海天三路快 2 s。依据：该段录音比物理下界
     // 快约 15.9 s（running.ts D171 残差）。
     lastTrainRunGain: [{ from: 'YDD', to: 'HTS', s: 2 }],
+    // 12-08 实拍：3013 次（世纪大道 23:10:06、上海科技馆 23:12:48）在上海科技馆终到，不再开到龙阳路。
+    // 依据：视频 231421（23:14:29 车头进上海科技馆站东折返线、23:14:55 车尾通过、X1703 转红）、世纪大道 23:03 东行
+    // PIS 第二班 23:10:15 上海科技馆、车内 PIS 23:12:42 到达上海科技馆。清客后在天窗内进折返线过夜（OPERATIONS.overnightStabling）。
+    lateTermini: [{ from: 'PXL', to: 'KJG', arr: H(23, 12), days: ['weekday'] }],
     opening: OPENING, outerBandMargin: 1200, overlays: OVERLAY_PRESETS,
     terminals: {
       // 回库车次：蟠祥路发车，龙阳路 / 远东大道终到，车直接入龙阳路段 / 川沙停车场（D270）

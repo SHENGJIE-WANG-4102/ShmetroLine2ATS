@@ -50,8 +50,10 @@ export interface Trip {
   from: number;
   to: number;
   stops: PlanStop[];
-  /** Runtime endpoint; replace the whole immutable value to preserve checkpoints. */
-  cut?: Readonly<{ station?: number; stopIndex: number; cause: 'turnback' }>;
+  /** Runtime endpoint; replace the whole immutable value to preserve checkpoints.
+   * `turnback`: a dispatcher turn at the cut station; `terminus`: the service
+   * ends there and the car runs on empty to its planned end (改终点). */
+  cut?: Readonly<{ station?: number; stopIndex: number; cause: 'turnback' | 'terminus' }>;
   revenue: boolean;
   block: number;
   /** Revenue endpoint reached; rescue cancellation preserves already completed trips. */
@@ -674,6 +676,7 @@ export type Command =
   | { c: 'trainHold'; train: number; on: boolean }
   | { c: 'trainSkip'; train: number; station: number; on: boolean }
   | { c: 'turnback'; train: number; station: number }
+  | { c: 'changeTerminus'; train: number; station: number }
   | { c: 'withdraw'; train: number; reason?: string }
   | { c: 'recoverService'; train: number }
   | { c: 'exchangeDuty'; train: number; with: number }

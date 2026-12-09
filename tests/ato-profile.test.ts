@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERF, coastResist, atoBrakeDistance, atoBrakeProfile, atoControl, atoLimitSpeed, atoStopApproachDistance, atoTractionAccel, jerkLimited, levelAccel, levelCruise, sectionEta, sectionPlan, sectionRecommended, tractionAccel, type AtoState } from '../src/sim/dynamics';
+import { PERF, coastResist, atoBrakeDistance, atoBrakeProfile, atoControl, atoLimitSpeed, atoStopApproachDistance, atoTractionAccel, jerkLimited, levelAccel, levelCruise, sectionEta, sectionEtaPass, sectionPlan, sectionRecommended, tractionAccel, type AtoState } from '../src/sim/dynamics';
 import {createProbeWorld,probeSection}from'../scripts/audio/field-model';
 import {OPERATIONS,STATIONS}from'../src/data/current';
 import {capture,restore}from'../src/sim/state';
@@ -172,6 +172,19 @@ describe('section ATO trajectory', () => {
     expect(excessive.completed).toBe(true);expect(excessive.coastValid).toBe(true);
     expect(excessive.eta).toBeLessThan(1000);
     expect(excessive.cutoff).toBeGreaterThan(0);
+  });
+  it('times a planned pass without the final braking of a stop', () => {
+    // A pass call is a timing point, not a station stop: no braking to a stand
+    expect(sectionEtaPass(4000, 0, 22)).toBeLessThan(sectionEta(4000, 0, 22));
+    expect(sectionEtaPass(4000, 0, 22)).toBeCloseTo(195.97, 1);
+    // a faster cruise never takes longer, and a limit on the way binds
+    expect(sectionEtaPass(4000, 0, 60)).toBeLessThan(sectionEtaPass(4000, 0, 40));
+    expect(sectionEtaPass(4000, 0, 40)).toBeLessThan(sectionEtaPass(4000, 0, 22));
+    expect(sectionEtaPass(2000, 8, 22, [{ length: 100, limit: 8 }, { length: 1900, limit: 22 }]))
+      .toBeGreaterThan(sectionEtaPass(2000, 8, 22));
+    // one limit spanning the whole run carries the same values as none
+    expect(sectionEtaPass(4000, 0, 22, [{ length: 4000, limit: 22 }])).toBe(sectionEtaPass(4000, 0, 22));
+    expect(sectionEtaPass(0, 0, 22)).toBe(0);
   });
   it('does not put every low-speed turnout limit over the whole remaining section', () => {
     const local=sectionEta(2000,8,22,[{length:100,limit:8},{length:1900,limit:22}]);

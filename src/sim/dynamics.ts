@@ -761,6 +761,40 @@ export function sectionEta(dist: number, v: number, cruise: number, limits?: rea
   return elapsed+v/b;
 }
 
+/** Fastest time to cover `dist` under the same limits without stopping at the
+ * end: a planned pass call is a timing point, not a station stop. */
+export function sectionEtaPass(dist: number, v: number, cruise: number, limits?: readonly SectionLimit[], margin = 0): number {
+  if(!(dist>0)||!Number.isFinite(dist))return 0;
+  const pieces: SectionLimit[]=[];
+  for(const source of limits?.length?limits:[{length:dist,limit:cruise+margin}]){
+    const limit=Math.max(.1,Math.min(cruise,source.limit-margin)),previous=pieces.at(-1);
+    if(previous?.limit===limit)previous.length+=source.length;
+    else pieces.push({length:source.length,limit});
+  }
+  const covered=pieces.reduce((n,p)=>n+p.length,0);
+  if(covered<dist)pieces.push({length:dist-covered,limit:cruise});
+  const caps=pieces.map(s=>s.limit);
+  const ends=new Float64Array(pieces.length+1),b=PERF.bPlan;
+  // no stop after the last piece: the fastest run ends at that piece's cap
+  ends[pieces.length]=caps[pieces.length-1];
+  for(let i=pieces.length-1;i>=0;i--)ends[i]=Math.min(caps[i],i?caps[i-1]:Infinity,Math.sqrt(ends[i+1]**2+2*b*pieces[i].length));
+  let elapsed=v<.05?PERF.atoAccelMax/(2*PERF.jerk):0;
+  for(let i=0;i<pieces.length;i++){
+    const d=pieces[i].length,cap=caps[i];
+    let end=Math.max(Math.sqrt(Math.max(0,v*v-2*b*d)),ends[i+1]);
+    const distance0=accelerationIntegral(ACCEL_D,v);
+    if(end>v&&accelerationIntegral(ACCEL_D,end)-distance0>d){let lo=v,hi=end;for(let k=0;k<12;k++){const mid=(lo+hi)/2;if(accelerationIntegral(ACCEL_D,mid)-distance0>d)hi=mid;else lo=mid;}end=(lo+hi)/2;}
+    if(v>cap){elapsed+=(v-end)/b+Math.max(0,d-(v*v-end*end)/(2*b))/cap;v=end;continue;}
+    const da=(p:number)=>Math.max(0,accelerationIntegral(ACCEL_D,p)-accelerationIntegral(ACCEL_D,v));
+    let peak=cap;
+    if(da(peak)+Math.max(0,(peak*peak-end*end)/(2*b))>d){let lo=Math.max(v,end),hi=cap;for(let k=0;k<12;k++){const m=(lo+hi)/2;if(da(m)+Math.max(0,(m*m-end*end)/(2*b))>d)hi=m;else lo=m;}peak=(lo+hi)/2;}
+    const braking=Math.max(0,(peak*peak-end*end)/(2*b));
+    elapsed+=Math.max(0,accelerationIntegral(ACCEL_T,peak)-accelerationIntegral(ACCEL_T,v))+Math.max(0,peak-end)/b+Math.max(0,d-da(peak)-braking)/Math.max(.1,peak);
+    v=end;
+  }
+  return elapsed;
+}
+
 /** Spend slack on a longer coast first, then a lower cutoff. Night levels
  * retain continuous speed holding, with their existing lower-speed data. */
 export function sectionPlan(dist: number, v: number, budget: number, ceiling: number,

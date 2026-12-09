@@ -322,6 +322,12 @@ export interface CoreLineData {
         depot: string;
         dir: "UP" | "DN";
         station: string;
+        /** No revenue trip is cut at `station` after this clock: the last revenue train to that terminal is
+         * earlier, and later trains run on to their normal end (2 号线：最后一班载客到淞虹路的车之后，
+         * 往淞虹路的车空放回段). */
+        revenueUntil?: number;
+        /** Day types the `revenueUntil` cutoff applies to. Absent: every day type. */
+        days?: ("weekday" | "weekend")[];
         service?: {
             terminal: string;
             intervalMultiplier: number;
@@ -335,6 +341,9 @@ export interface CoreLineData {
         departure: "UP" | "DN";
         kind: "terminal" | "platform" | "origin" | "feeder";
         origin?: string;
+        /** Day types the place is used on. Absent: every day type. A place observed on one day
+         * type (a field recording of a Tuesday night) does not change the other's plan. */
+        days?: ("weekday" | "weekend")[];
         track?: string;
         nightAfter?: number;
         /** Store by a separate empty move after serving the requested terminal. */

@@ -272,3 +272,17 @@ D184 收尾的随机压测（`work/fuzz-d184/`，9 例：第二天、天气、�
 - 计时存在故障记录上的 `stoodS`（累计秒数，不存时刻，跨日不用平移）；报出后清掉。
 - 公共文件：`src/sim/faults.ts`、`src/sim/model.ts`（`Fault.stoodS`）、`src/sim/engine.ts`（`faultsTick` 传 dt）。
 - 验证：tsc、check-rules 干净；`tests/rescue-duty.test.ts` 全过。没有跑随机压测。
+
+## D275 运行中改终点：通用调度命令（2026-12-09，用户决定随机调整口径）
+
+- **决定**：新增 `sim.command` 命令 `{ c: 'changeTerminus', train, station }`。它在当前载客车次上改终点：
+  - 新终点还在车次前方剩余停站里：用 `Trip.cut`（`cause: 'terminus'`）截短，乘客到新终点下车，车底按原交路计划空车继续到原终点/回段。
+  - 新终点在原终点之外：按 `buildStops` 生成延长停站（原终点变成通过后继续），车底在延长终点清客后进前方最近车辆段——原交路的终点作业是按旧终点排的，延长后不一定可达，不能照搬。
+  - 只允许改**本交路最后一趟载客车次**的终点；后面还有接续车次的，会让下一趟无车，拒绝并提示改走人工折返或退出服务。
+  - 更新车次停站、列车任务、目的地显示（`destText`/PIS）、换乘连接（`settleDroppedCalls` 带原因）和 `planRev`；命令照常进 `inputLog`，诊断回放可重放。任务里没有按车次号、钟点或活动事件写死任何东西。
+- **为什么**：12-08 现场 020788 只确认了车内报站从「上海科技馆」改为「龙阳路」（22:55:25 → 22:58:28），没有确认物理运行路径是否改变。用户决定把这种改终点在仿真里作为**调度触发的随机调整**复现，而不是写进每日固定时刻表。该车对应的图定车次（3009）本来就终到龙阳路，所以固定图不变；命令和随机操作用于其它合法的运行中调整。
+- **随机调整**：`scripts/fuzz-day.ts` 的随机调度操作新增 `changeTerminus`，用 `ats.terminusOptions` 只挑合法目标（本交路最后一趟、车次前方停站或终点外下一站），压测两天就会随机出现。
+- **公共文件**：`src/sim/model.ts`（`Command`、`Trip.cut.cause`）、`src/sim/commands.ts`（注册/参数校验）、`src/sim/engine.ts`（分发/描述）、`src/sim/ats.ts`（`cmdChangeTerminus`、`terminusOptions`、`turnbackCandidateProblem(..., needTurn)`）、`src/sim/connections.ts`（`settleDroppedCalls` 原因文本）、`scripts/fuzz-day.ts`。线路数据不变，不写 020788。
+- **测试**：新 `tests/terminus-change.test.ts`（延长到龙阳路并进龙阳路车辆段、截短到科技馆保留原终点作业、检查点/回放、拒绝有接续车次、拒绝线路外车站、已是终点、可选目标）；`tests/fuzz-roots.test.ts` 的命令契约表加 `changeTerminus`；`tests/terminal-cut-command.test.ts`、`tests/effective-trip.test.ts`、`tests/test-line.test.ts` 全过。
+- **别的线路**：命令是通用的，按拓扑和交路判断，不含 2 号线站名/钟点；11、14 号线的运行图不变（plan-hash 已核）。双日天气+随机调度压测 `work/fuzz-terminus4` 2/2 通过，0 完整性违例、库存 100 列；随机命令表已包含 `changeTerminus`（两例各选中 4 次，均因当时没有合法目标而跳过）。
+- **【假设】** 延长时在原终点的继续停站取 30 s（`depAt = arr + max(30, dep-arr)`），现场没有这一秒数；能推翻它的证据是同一车次在终点继续载客的实际停站记录。

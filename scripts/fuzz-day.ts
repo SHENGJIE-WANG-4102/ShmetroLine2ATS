@@ -21,6 +21,7 @@ import type { Command, Train, SimConfig, FaultKind } from "../src/sim/model";
 import {
   stationsAhead,
   turnbackOptions,
+  terminusOptions,
   exchangePartner,
 } from "../src/sim/ats";
 import { rescuerFor } from "../src/sim/radio";
@@ -84,6 +85,7 @@ const BASE_KINDS = [
   "platformHold",
   "platformSkip",
   "turnback",
+  "changeTerminus",
   "rescue",
   "setTsr",
   "sectionBlock",
@@ -622,6 +624,12 @@ export function runFuzz(o: FuzzOptions) {
       const station = pick(turnbackOptions(sim, tr));
       if (station === undefined) return void skip();
       command(kind, { c: "turnback", train: tr.id, station });
+      return;
+    }
+    if (kind === "changeTerminus") {
+      const station = pick(terminusOptions(sim, tr));
+      if (station === undefined) return void skip();
+      command(kind, { c: "changeTerminus", train: tr.id, station });
       return;
     }
     if (kind === "standby" || kind === "recoverService") {

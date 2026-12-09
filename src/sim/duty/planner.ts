@@ -144,7 +144,7 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   const stations = [...new Set(services.filter(isFree).flatMap(t => [t.from, t.to]))];
   const spare: Car[] = [];
   const unmet: Want[] = [];
-  const nights = overnightPlaces(topo).filter(p => p.kind === 'terminal');
+  const nights = overnightPlaces(topo, ctx.dayType).filter(p => p.kind === 'terminal');
   for (const T of stations) {
     const arrivals = services.filter(t => isFree(t) && t.to === T && t.next === undefined && !endOf.has(t.id));
     const departures = services.filter(t => isFree(t) && t.from === T && t.prev === undefined && !startOf.has(t.id))
@@ -413,6 +413,11 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     for (let i = stops.length - 2; i > 0; i--) {
       const k = stops[i].st;
       if (!outerCut(a.dir, k, false)) break;
+      // past a terminal's last revenue train (depotReturns.revenueUntil) no revenue run ends there
+      const cutoff = OPERATIONS.depotReturns.find(r => r.dir === a.dir && r.revenueUntil !== undefined
+        && (r.days === undefined || r.days.includes(ctx.dayType))
+        && stationIndex(r.station) === k)?.revenueUntil;
+      if (cutoff !== undefined && stops[i].arr > cutoff) continue;
       if (!keepsCalls(a, k)) continue;
       a.to = k;
       a.stops = stops.slice(0, i + 1).map(p => ({ ...p }));
@@ -443,8 +448,19 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     return before && after ? { gap: after.at - before.at, span: stream.filter(c => c.at >= before.at && c.at <= after.at) } : undefined;
   };
   const serviceRules = OPERATIONS.depotReturns.filter(r => r.service).map(r => ({ terminal: stationIndex(r.service!.terminal), multiplier: r.service!.intervalMultiplier, official: !!r.service!.withinOfficial }));
-  // a run that ends at an overnight storage station is that car's last service: it keeps its end
-  const storesAtEnd = (a: GenTrip) => OPERATIONS.overnightStabling.some(o => stationIndex(o.station) === requestedEnd.get(a.id)!.to);
+  // A run that ends at an overnight storage station is that car's last service: it keeps its end.
+  // A terminal place stores only the last arrivals at its station (the `nights` selection in the
+  // pool below), so only those runs are protected: a line end serves many runs, and the others
+  // still belong to cars that must be cut back to their own yard (23:03 GLL, 12-08).
+  const nightPlaces = overnightPlaces(topo, ctx.dayType);
+  const storedEnds = new Set<number>();
+  for (const place of nightPlaces.filter(p => p.kind === 'terminal')) {
+    services.filter(t => !t.cancelled && requestedEnd.get(t.id)!.to === place.station)
+      .sort((a, b) => requestedEnd.get(a.id)!.at - requestedEnd.get(b.id)!.at)
+      .slice(-place.count).forEach(t => storedEnds.add(t.id));
+  }
+  const otherNightStations = new Set(nightPlaces.filter(p => p.kind !== 'terminal').map(p => p.station));
+  const storesAtEnd = (a: GenTrip) => storedEnds.has(a.id) || otherNightStations.has(requestedEnd.get(a.id)!.to);
   const keepsThrough = (a: GenTrip) => {
     const end = requestedEnd.get(a.id)!.to;
     if (storesAtEnd(a)) return true;
@@ -493,7 +509,12 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
     if (locked.has(a.id) || !releasable(a.id)) return false;
     const i = a.stops.findIndex(p => p.st === k);
     // a yard's declared return station is a boundary of its own (depotReturns)
-    const declared = OPERATIONS.depotReturns.some(r => r.dir === a.dir && stationIndex(r.station) === k && depotIndex(topo, r.depot) === yard.depot);
+    const rule = OPERATIONS.depotReturns.find(r => r.dir === a.dir && stationIndex(r.station) === k && depotIndex(topo, r.depot) === yard.depot);
+    const declared = rule !== undefined;
+    // past the terminal's last revenue train the remaining trains run on: the last train to the
+    // terminal is empty (2 号线淞虹路, 12-08)
+    if (rule?.revenueUntil !== undefined && (rule.days === undefined || rule.days.includes(ctx.dayType))
+      && i > 0 && a.stops[i].arr > rule.revenueUntil) return false;
     if (i <= 0 || i >= a.stops.length - 1 || !(outerCut(a.dir, k, false) || declared && coreMayDrop(a, k)) || keepsThrough(a) || !keepsCalls(a, k)) return false;
     const to = a.to, stops = a.stops;
     a.to = k;

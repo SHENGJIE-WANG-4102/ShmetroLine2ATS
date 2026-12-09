@@ -586,3 +586,13 @@ npx tsx scripts/fuzz-day.ts 103 --level 3 --wind 1 --density 3:4 --day-type week
   - 11、14 号线没有 `vehicleTypes`，行为不变。
 - 单测：`tests/stock-performance.test.ts`（绑定只在走行期间、抛错也换回；每种车型的最短走行逐段短于图定）。
 - 验证：tsc、check-rules 干净；calibration、field-calibration、ato-profile、pis、stationaudio、test-line、新单测全过；driver 一条（`sectionPlan` 预算 eta>95）改前就红、数值一样（93.2），与本条无关。随机压测 3/3 通过（`work/fuzz-stock`）。
+
+## D274 空车/定位车的通过点按图定时刻控制（2026-12-09）
+
+- **决定**：载客车次里 `stop: false` 的通过点也是时刻点。`src/sim/movement.ts` 新增 `passTimingCap`：对当前车次含通过点的列车（主要是回送、定位空车，`inService=false` 的 DTO/AM 车也照管），在到达下一个计划通过点前，按「不停车的最快走行时分」反推最高允许速度，不允许早于图定通过时刻。走行时分用新增的 `src/sim/dynamics.ts` `sectionEtaPass`（与 `sectionEta` 同一套限速/性能曲线，但最后一段不制动到零）。载客停站仍由原有停站任务和运行等级调节，不叠加第二套控制。
+- **为什么**：D271 的图定 0054 于 23:23:04 通过浦东南路，但实跑在站中心前 1 分 41 秒、35.7 km/h 通过——ATO 只在停站任务上调节，空车没有停站任务，提前到了时刻点。现场 PIS 预测 23:19:18 到上海科技馆、23:23:04 通过浦东南路，列车必须按这个时刻走。
+- **结果**（`work/night/probe-pass3.ts`，工作日种子 3）：0054 车头通过浦东南路站台泊位 63（chain 25943）的时刻 23:23:05.2，比现场 23:23:04 晚 1.2 s；整列车头到尾 19.9 s、平均 33.6 km/h（186 m）。现场整列车 28–30 s、平均 22–24 km/h。**剩余偏差**：模型里前车 1438 通过浦东南路比现场早约 57 s，空车没有现场约 95 s 的跟车间隔，所以按自由走行通过；要复现 22–24 km/h 只能给空车加一个没有证据的固定限速，或把官方末班后移，两者都不做。这个速度差保留为已知偏差。
+- **公共文件**：`src/sim/movement.ts`（`passTimingCap`、在 `vT` 取小处应用）、`src/sim/dynamics.ts`（`sectionEtaPass`）。不改运行图、不改车辆性能、不改停站时分，别的线路的图不变（运行时逻辑，plan-hash 不需要变）。
+- **测试**：`tests/ato-profile.test.ts` 新增 `sectionEtaPass` 的通过时分性质（不停车少于停车、限速绑定、巡航越快用时越短、整段单一限速与无同等值）。端到端由 0054 探针核。
+- **性能**：04:00–08:00 构造+走行基准从 48.6 s 升到 59.7 s（约 +22%，`work/night/probe-bench.ts`）；10 Hz 下仍是 120× 要求的约 2 倍余量，暂不做节流缓存。
+- **【假设】** 现场“压速”原因未确认（可能是跟前车，也可能是司机习惯或其他限速）；本条只把图定通过时刻作为上限，不声称模型复现了现场的驾驶行为。

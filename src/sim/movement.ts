@@ -12,8 +12,9 @@ import { adhesionLimit, LOW_ADH_BPLAN, LOW_ADH_TRACTION } from './adhesion';
 import { levelAccel, trainLevel, LEVEL_LATE } from './energy';
 import { swPos } from './interlocking';
 import { TRACTION_UNITS } from './vehicle';
-import { PERF, coastResist, motorsOff, brakingSpeed, jerkLimited, tractionAccel, atoTractionAccel, atoControl, withinStopApproach, atoBrakeProfile, atoLimitSpeed, atoStopReady, atoStopMargin, sectionPlan, sectionRecommended, sectionEta, staticLinkLimit, taskPlatformLimit, levelTarget, type SectionLimit } from './dynamics';
+import { PERF, coastResist, motorsOff, brakingSpeed, jerkLimited, tractionAccel, atoTractionAccel, atoControl, withinStopApproach, atoBrakeProfile, atoLimitSpeed, atoStopReady, atoStopMargin, sectionPlan, sectionRecommended, sectionEta, sectionEtaPass, staticLinkLimit, taskPlatformLimit, levelTarget, type SectionLimit } from './dynamics';
 import { routeLeadsTo, distanceToBerthFrom, rearTurnbackLeg, preciseAtoStationStop, type TaskPathVisitor } from './ats';
+import { effectiveStops, platformBerth } from './timetable';
 import type { HaltCode } from './halt';
 import { applyEB } from './onboard';
 import { psdSafe } from './psd';
@@ -1078,6 +1079,9 @@ export function updateTrainMotion(sim: Sim, tr: Train, dt: number) {
     tr.ato!.manual = tr.manual;
     tr.ato!.delay = targetDelay;
   } else tr.ato = undefined;
+  // a planned pass time is a timing point even where the train does not stop
+  // (empty runs are not `inService`, but DTO/AM still drives them)
+  if (!rm && !tr.manual && !rearLeg && (tr.mode === 'DTO' || tr.mode === 'AM')) vT = Math.min(vT, passTimingCap(sim, tr));
   vT = Math.min(vT, vPerm, tr.vCap);
   // ATO failed (车载ATO功能故障): automatic driving brakes the train to a stand for the crew
   if (tr.atoInhibit && !tr.manual && !rm) vT = 0;
@@ -1342,6 +1346,52 @@ export function indexBodies(sim: Sim) {
 /** Unhindered time (s) to stop `dist` metres ahead from speed `v`, cruising
  * at `cruise` with nominal traction and service braking. */
 export const etaToStop = sectionEta;
+
+/** A planned call with `stop: false` is still a timing point: the ATO may not
+ * reach it before its planned minute, even though no stop task exists. The
+ * next real stop keeps its ordinary task plan; this only caps the cruise
+ * speed towards the next pass call (empty and positioning runs). */
+function passTimingCap(sim: Sim, tr: Train): number {
+  const trip = sim.plan.trips[tr.tripId];
+  if (!trip) return Infinity;
+  // only runs with planned pass calls have a timing point the task list does not cover
+  // (the check is on the raw stops: revenue runs, the great majority of train-ticks, stop everywhere)
+  if (!trip.stops.some(s => !s.stop)) return Infinity;
+  const stops = effectiveStops(trip);
+  // the pass calls between the previous real stop and the next one; a call long past by the plan
+  // is no useful timing point (the train is late), so the search starts near the current time
+  const task = tr.tasks[0];
+  const nextStop = task?.k === 'stop' && task.stopIndex !== undefined ? Math.min(task.stopIndex, stops.length) : stops.length;
+  let previous = -1;
+  for (let i = nextStop - 1; i >= 0; i--) if (stops[i].stop) { previous = i; break; }
+  for (let i = Math.max(0, previous + 1); i < nextStop; i++) {
+    const s = stops[i];
+    if (!Number.isFinite(s.arr) || s.stop) continue;
+    if (s.arr < sim.t - 120) continue; // long past: the train is behind its plan here
+    const berth = platformBerth(sim.topo, s.st, trip.dir, stops[i - 1]?.st);
+    const d = distanceToBerthFrom(sim, tr.link, tr.off, tr.dir, berth);
+    if (!Number.isFinite(d) || d <= 0) continue;
+    const left = s.arr - sim.t;
+    if (left <= 0) continue;
+    const ceiling = PERF.vMax - PERF.atoMargin;
+    // the static limits up to the pass point (the profile beyond it does not matter here)
+    const limits: SectionLimit[] = [];
+    let rest = d;
+    for (const l of regulationProfile(sim, tr).limits) {
+      if (rest <= 1e-6) break;
+      const length = Math.min(l.length, rest);
+      limits.push({ ...l, length });
+      rest -= length;
+    }
+    // the pass does not stop, so its ETA has no final braking
+    const eta = (cruise: number) => sectionEtaPass(d, tr.v, cruise, limits, PERF.atoMargin);
+    if (eta(ceiling) >= left) return Infinity;
+    let lo = 0.1, hi = ceiling;
+    for (let k = 0; k < 9; k++) { const mid = (lo + hi) / 2; if (eta(mid) > left) lo = mid; else hi = mid; }
+    return Math.max(0.1, lo);
+  }
+  return Infinity;
+}
 
 /**
  * Is the train that will reach `stop`'s platform next after `tr` running late
