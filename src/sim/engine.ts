@@ -570,8 +570,6 @@ export class Sim {
         return res;
       }
       case 'cancelRoute': {
-        const sg = this.sig[cmd.signal];
-        if (sg.route >= 0) this.routes.get(sg.route)!.fleeting = false;
         return cancelRoute(this, cmd.signal, { manual: true });
       }
       case 'guideRoute':

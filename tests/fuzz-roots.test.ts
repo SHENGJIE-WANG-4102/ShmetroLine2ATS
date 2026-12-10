@@ -698,11 +698,35 @@ describe('whole-movement resource admission', () => {
   it('ends a shared-yard entrance at a whole cab-change platform before an ordinary departure', () => {
     const { sim } = fixture();
     for (const train of [...sim.trainList]) sim.removeTrain(train);
-    const block = sim.plan.blocks.find(b => {
+    const found = sim.plan.blocks.find(b => {
       if (b.start.kind !== 'depot' || b.train !== undefined) return false;
       const first = sim.plan.trips[b.trips[0]], dp = sim.topo.depots[b.start.depot];
       return dp.portals.exit[first.dir].reverse && dp.transferPaths[dp.portals.exit[first.dir].path].flow === 'shared';
-    })!;
+    });
+    const block = found ?? (() => {
+      // D268 enabled naturalDepotMoves on Line 2, so the default timetable no longer schedules
+      // reversing exits; synthesize a depot block for the first depot with a shared reversing exit
+      // so the public resource-arbitration rule itself stays covered.
+      const candidate = sim.topo.depots.flatMap(dp => (['DN', 'UP'] as const).map(dir => ({ dp, dir })))
+        .find(({ dp, dir }) => dp.portals.exit[dir].reverse && dp.transferPaths[dp.portals.exit[dir].path].flow === 'shared')!;
+      const baseTrip = sim.plan.trips.find(t => !t.cancelled && t.dir === candidate.dir
+        && t.stops.some((s, idx) => s.st === candidate.dp.station && idx < t.stops.length - 1))!;
+      const fromIdx = baseTrip.stops.findIndex(s => s.st === candidate.dp.station);
+      const stops = baseTrip.stops.slice(fromIdx).map((s, idx) => idx === 0 ? { ...s, arr: s.dep } : { ...s });
+      const tripId = sim.plan.trips.length;
+      const blockId = sim.plan.blocks.length;
+      sim.plan.trips.push({
+        ...baseTrip, id: tripId, block: blockId, from: candidate.dp.station,
+        to: stops[stops.length - 1].st, stops, cancelled: undefined,
+      });
+      const synthesized = {
+        id: blockId, svc: '999', trips: [tripId],
+        start: { kind: 'depot' as const, depot: candidate.dp.id, time: stops[0].dep - 600 },
+        end: { kind: 'depot' as const, depot: candidate.dp.id },
+      };
+      sim.plan.blocks.push(synthesized);
+      return synthesized;
+    })();
     if (block.start.kind !== 'depot') throw new Error('expected depot fixture');
     sim.blockDone.delete(block.id); sim.t = block.start.time;
     const request = collectResourceRequests(sim).find(r => r.id === -(block.id + 1))!;

@@ -252,19 +252,23 @@ export function cancelRoute(sim: Sim, sig: number, opts: { force?: boolean; manu
   const r = sim.topo.routes[sg.route];
   if (ar.cancelAt > 0) return { ok: true, msg: `${name} 进路正在延时解锁` };
   if (!opts.force) {
-    // A dispatcher taking back a route no train has entered is not releasing it
-    // under that train: a car already standing in one of its sections (for
-    // example waiting in a terminal siding) did not come from this route.
+    // A dispatcher taking back a manual route no train has entered is not
+    // releasing it under that train: a car already standing in a plain section
+    // (for example waiting in a terminal siding) did not come from this route.
     // Approach locking below still protects a train on its way to the signal.
-    // An entered or fleeting route, and any body still moving on the route,
-    // keeps the full occupancy protection.
-    const unused = opts.manual && !ar.fleeting && !ar.entered;
+    // Any entered, fleeting/defleeted, ARS-set route, any switch-section
+    // occupancy, or any body still moving on the route keeps full occupancy
+    // protection.
+    const unused = opts.manual && ar.manual && !ar.fleeting && !ar.defleeted && !ar.entered;
+    const switchSecs = unused ? new Set(r.switches.flatMap(({ sw }) => sim.topo.switches[sw].sections)) : undefined;
+    const occupiedSwitch = !!switchSecs && r.sections.some((s, i) => !ar.released[i] && switchSecs.has(s) && sim.sec[s].trainOcc);
     const movingOnRoute = unused && sim.trainList.some(tr => tr.v > 0.05
       && tr.body.some(b => r.sections.includes(sim.topo.links[b.link].section)));
-    const occ = (!unused || movingOnRoute)
+    const occ = (!unused || occupiedSwitch || movingOnRoute)
       && r.sections.some((s, i) => !ar.released[i] && sim.sec[s].trainOcc);
     if (occ) return { ok: false, msg: `进路 ${r.name} 内有车占用，不能取消` };
   }
+  if (opts.manual) ar.fleeting = false;
   if (opts.source === 'ars') checkArsCancellation(sim, sig, opts.train ?? -1);
   if (approachLocked(sim, sig) && !opts.force) {
     // the signal closes at once; the route is released after the approach-locking delay.
