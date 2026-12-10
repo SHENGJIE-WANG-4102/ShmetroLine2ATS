@@ -24,6 +24,9 @@ export const OTHER_LAST_TRAINS: OtherLastTrain[] = [
   { station: 'LSG', line: '2', toward: '蟠祥路·国家会计学院', dep: T(23, 44), walk: W(3) },
   { station: 'LSG', line: '2', toward: '浦东1号2号航站楼', dep: T(22, 19), walk: W(3) },
   { station: 'LSG', line: '2', toward: '广兰路', dep: T(23, 4), walk: W(3) },
+  // 桂林公园：12 号线
+  { station: 'GLP', line: '12', toward: '金海路', dep: T(22, 44), walk: W(4) },
+  { station: 'GLP', line: '12', toward: '七莘路', dep: T(23, 33), walk: W(4) },
   // 桂林路：9 号线
   { station: 'GLL', line: '9', toward: '曹路', dep: T(23, 19), walk: W(4) },
   { station: 'GLL', line: '9', toward: '杨高中路', dep: T(23, 19), walk: W(4) },

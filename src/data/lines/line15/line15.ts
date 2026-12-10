@@ -16,7 +16,7 @@ export const STATIONS: StationData[] = [
   { id: 'LXL', name: '罗秀路', interM: 866.157, transfers: [], dwell: 20, demand: 0.6 },
   { id: 'HDL', name: '华东理工大学', dmiName: '华东理工', interM: 1550.212, transfers: [], dwell: 25, demand: 0.8 },
   { id: 'SHN', name: '上海南站', interM: 1623.404, transfers: ['1', '3', '国铁'], dwell: 60, demand: 1.6 },
-  { id: 'GLP', name: '桂林公园', interM: 1827.893, transfers: [], dwell: 20, demand: 0.7 },
+  { id: 'GLP', name: '桂林公园', interM: 1827.893, transfers: ['12'], dwell: 35, demand: 0.9 },
   { id: 'GLL', name: '桂林路', interM: 861.997, transfers: ['9'], dwell: 40, demand: 1.1 },
   { id: 'WZL', name: '吴中路', interM: 1022.748, transfers: [], dwell: 25, demand: 0.8 },
   { id: 'YHL', name: '姚虹路', interM: 1275.027, transfers: [], dwell: 20, demand: 0.7 },
@@ -51,11 +51,11 @@ export const STATION_EN: Record<string, string> = {
 export const LAYOUT: CoreLineData['LAYOUT'] = {
   tails: [],
   pairs: [
-    // 紫竹高新区：站南交叉渡线接两条平行折返/存车线，站北单渡线另列；南端止于南延分界蓝线前。
-    // 蓝线在站南 384.8 m（0-239.260），两线只到 -370 m，各容一列 141 m 列车。
+    // 紫竹高新区：站南交叉渡线接两条平行折返/存车线，站北单渡线另列；南延不做，止于南延分界前。
+    // 配线图不按比例，按常规 380 m 尽头线建模以保证 141 m 列车清咽喉与连挂救援净空【假设】。
     { id: 'ZZG', station: 0, side: 'west', at: -210, stubs: [
-      { id: 'ZZG1', name: '紫竹高新区1道折返线', length: 160, turnbackDistance: 150 },
-      { id: 'ZZG2', name: '紫竹高新区2道折返线', length: 160, turnbackDistance: 150 },
+      { id: 'ZZG1', name: '紫竹高新区1道折返线', length: 380, turnbackDistance: 150 },
+      { id: 'ZZG2', name: '紫竹高新区2道折返线', length: 380, turnbackDistance: 150 },
     ] },
     // 双柏路：站南交叉渡线引出双线进元江路车辆段（本、远期 32+20 列位，按 32 计）。
     { id: 'SBL', station: 3, side: 'west', at: -210, stubs: [
@@ -75,17 +75,17 @@ export const LAYOUT: CoreLineData['LAYOUT'] = {
   ],
   // 陈太路停车场双线接在锦秋路北侧：下行入段、上行出段，按正常方向分工【假设】。
   sidings: [
-    { id: 'CTL1', name: '陈太路停车场上行出段线', station: 28, side: 'east', at: 150, length: 330,
+    { id: 'CTL1', name: '陈太路停车场上行出段线', station: 28, side: 'east', at: 185, length: 330,
       connect: 'UP', lane: 'outUP', turnback: false, lead: { depot: 'CTL', flow: 'out' } },
-    { id: 'CTL2', name: '陈太路停车场下行入段线', station: 28, side: 'east', at: 210, length: 330,
+    { id: 'CTL2', name: '陈太路停车场下行入段线', station: 28, side: 'east', at: 245, length: 330,
       connect: 'DN', lane: 'outDN', turnback: false, lead: { depot: 'CTL', flow: 'in' } },
   ],
   loops: [
     // 桂林路：站北一条双端连通中间存车线，两端各八字接两正线。
     { id: 'GLL', name: '桂林路中间存车线', station: 13, west: 140, east: 380 },
-    // 长风公园、古浪路：一岛一侧三线站，中间线兼作小交路折返，共享岛式站台的上行面。
-    { id: 'CFG', name: '长风公园中间线', station: 19, west: -260, east: 260, platform: true, island: 'UP' },
-    { id: 'GLU', name: '古浪路中间线', station: 25, west: -260, east: 260, platform: true, island: 'UP' },
+    // 长风公园（18）、古浪路（24）：一岛一侧三线站，中间线兼作小交路折返，共享岛式站台的上行面。
+    { id: 'CFG', name: '长风公园中间线', station: 18, west: -260, east: 260, platform: true, island: 'UP' },
+    { id: 'GLU', name: '古浪路中间线', station: 24, west: -260, east: 260, platform: true, island: 'UP' },
   ],
   crossovers: [
     { station: 0, offset: 230, kind: '/' }, // 紫竹高新区站北单渡线
@@ -93,7 +93,7 @@ export const LAYOUT: CoreLineData['LAYOUT'] = {
     { station: 10, offset: -230, kind: '/' }, // 华东理工大学站南单渡线
     { station: 15, offset: -230, kind: '/' }, // 姚虹路西侧单渡线（往吴中路）
     { station: 20, offset: -230, kind: '/' }, // 梅岭北路站南单渡线
-    { station: 28, offset: 60, kind: 'X' }, // 锦秋路站北交叉渡线
+    { station: 28, offset: 115, kind: 'X' }, // 锦秋路站北交叉渡线（站台半长 72.5 m 外）
     { station: 29, offset: -230, kind: '/' }, // 顾村公园站南单渡线
   ],
   depots: [
@@ -108,8 +108,8 @@ export const LAYOUT: CoreLineData['LAYOUT'] = {
   zones: [
     { id: 'ZC1', name: 'ZC1 紫竹高新区—景洪路', fromStation: 0, toStation: 7 },
     { id: 'ZC2', name: 'ZC2 朱梅路—桂林公园', fromStation: 8, toStation: 12 },
-    { id: 'ZC3', name: 'ZC3 桂林路—长风公园', fromStation: 13, toStation: 19 },
-    { id: 'ZC4', name: 'ZC4 大渡河路—顾村公园', fromStation: 20, toStation: 29 },
+    { id: 'ZC3', name: 'ZC3 桂林路—长风公园', fromStation: 13, toStation: 18 },
+    { id: 'ZC4', name: 'ZC4 大渡河路—顾村公园', fromStation: 19, toStation: 29 },
   ],
   maxSectionLength: 420, // 【假设】计轴区段离散化尺度，非实线闭塞分区长度。
 };
@@ -214,5 +214,5 @@ export const LINE15_CORE: CoreLineData = {
   EXPOSED: [], // 官方工程资料：正线全地下
   PROFILE_ANCHORS: { elevatedFrom: Infinity, groundFrom: Infinity },
   WEATHER_RULES: { wind: [], rain: { label: '暴雨', kmh: 80, elevatedOnly: true } }, // 【假设】正线无露天段
-  POSSESSIONS: { candidates: [5, 10, 13, 15, 19, 20, 25, 28], morningUntil: 4.5 * 3600, nightFrom: 24 * 3600, nightTo: 27 * 3600 }, // 【假设】
+  POSSESSIONS: { candidates: [5, 10, 13, 15, 18, 20, 24, 28], morningUntil: 4.5 * 3600, nightFrom: 24 * 3600, nightTo: 27 * 3600 }, // 【假设】
 };

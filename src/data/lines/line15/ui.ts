@@ -31,7 +31,7 @@ export const LINE15_UI: LineUiData = {
   helpEnvironment: '正线全地下，外界风雨不直接改变隧道限速；隧道湿滑可全年随机触发进站冲标，由随车人员转 RM 按 5 km/h 退回对标。',
   holidayNotice: { eve: '', day: '', returning: '', suffix: '法定节假日按双休日图运行【假设】。' },
   stationNameLines: { '华东理工大学': ['华东理工', '大学'], '紫竹高新区': ['紫竹', '高新区'] },
-  transferColors: { '1': 0xe3002b, '2': 0x8cc220, '3': 0xfcd600, '4': 0x461d84, '7': 0xed6f00, '9': 0x87caed, '11': 0x871c2b, '13': 0xe999c0, '14': 0x626020, '15': 0xbca886 },
+  transferColors: { '1': 0xe3002b, '2': 0x8cc220, '3': 0xfcd600, '4': 0x461d84, '7': 0xed6f00, '9': 0x87caed, '11': 0x871c2b, '12': 0x007a60, '13': 0xe999c0, '14': 0x626020, '15': 0xbca886 },
   overviewWidth: 7600, // 【假设】ATS 概览画布尺寸，仅布局用途
   overviewRows: 3,
 };

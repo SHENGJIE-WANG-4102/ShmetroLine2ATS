@@ -84,11 +84,21 @@ describe('Line 15 phase 1 data', () => {
     expect(layout.sidings.every(s => s.lead?.depot === 'CTL')).toBe(true);
     expect(layout.loops.map(l => l.id).sort()).toEqual(['CFG', 'GLL', 'GLU']);
     expect(layout.loops.filter(l => l.platform).map(l => l.id).sort()).toEqual(['CFG', 'GLU']);
+    // 严格核验每个配线原语的 station 索引与站 ID 一致，防止 off-by-one
+    for (const pair of layout.pairs) expect(core.STATIONS[pair.station].id).toBe(pair.id);
+    for (const loop of layout.loops) expect(core.STATIONS[loop.station].id).toBe(loop.id);
+    expect(core.STATIONS[layout.depots.find(d => d.id === 'YJL')!.station].id).toBe('SBL');
+    expect(core.STATIONS[layout.depots.find(d => d.id === 'CTL')!.station].id).toBe('JQL');
     expect(layout.depots.find(d => d.id === 'YJL')?.capacity).toBe(32);
     expect(layout.depots.find(d => d.id === 'CTL')?.capacity).toBe(26);
     expect(layout.crossovers.find(c => c.station === 28)?.kind).toBe('X');
     expect(layout.crossovers.filter(c => c.kind === '/').length).toBe(6);
+    // 所有渡线均位于 145 m 站台半长之外
+    for (const xo of layout.crossovers) expect(Math.abs(xo.offset)).toBeGreaterThan(core.LINE_INFO.platformLength / 2);
     expect(layout.zones).toHaveLength(4);
+    expect(core.STATIONS[layout.zones[2].toStation].id).toBe('CFG');
+    expect(core.STATIONS[layout.zones[3].fromStation].id).toBe('DDH');
+    expect(core.STATIONS.find(s => s.id === 'GLP')?.transfers).toContain('12');
     expect(core.EXPOSED).toHaveLength(0);
   });
 
@@ -140,8 +150,9 @@ describe('Line 15 phase 1 data', () => {
 
   it('carries the other lines’ last trains at every interchange', () => {
     const list = LINE_15.lastTrains.OTHER_LAST_TRAINS;
-    expect(list).toHaveLength(22);
+    expect(list).toHaveLength(24);
     expect(list.every(x => core.STATIONS.some(s => s.id === x.station))).toBe(true);
+    expect(list.find(x => x.station === 'GLP' && x.line === '12' && x.toward === '金海路')?.dep).toBe((22 * 60 + 44) * 60);
     expect(list.find(x => x.station === 'SHX' && x.line === '11' && x.toward === '安亭')?.dep).toBe((23 * 60 + 22) * 60);
   });
 });
@@ -156,14 +167,23 @@ describe('Line 15 casco grey DMI', () => {
     expect(cascoGreyAlarmAt(d, 100, 610)).toBeUndefined();
   });
 
-  it('renders a manual CM screen with fault symbols and a HOLD countdown', () => {
+  it('renders a manual CM screen with fault symbols, overspeed EB and log paging', () => {
     const c = mockContext();
     const t = snap();
-    t.mode = 'CM'; t.manual = true; t.v = 12 / 3.6; t.vRecommended = 10 / 3.6; t.doorEnable = { L: true, R: false };
-    t.hold = true; t.comm = false;
+    t.mode = 'CM'; t.manual = true; t.v = 50 / 3.6; t.vPermit = 40 / 3.6; t.vRecommended = 35 / 3.6;
+    t.doorEnable = { L: true, R: false }; t.hold = true; t.comm = false; t.eb = true; t.ebCause = 'overspeed';
     const d = dmi();
     d.trainDoor = 'fault'; d.psd = 'bypass'; d.stopWin = 'over';
+    d.log = [
+      { t: 7 * 3600 + 3, m: '超速紧急制动', k: 'alarm' },
+      { t: 7 * 3600 + 2, m: '车门未锁闭', k: 'alarm' },
+      { t: 7 * 3600 + 1, m: 'ATC初始化测试成功', k: 'info' },
+      { t: 7 * 3600, m: 'ATC初始化测试', k: 'info' },
+    ];
     d.departureBoard = { at: 0, signalName: 'S1', signalOffset: 0, aspect: 'R', held: false, stood: true, remaining: 0, side: 'L', station: 12 };
     expect(() => drawCascoGrey(c, t, d, 7 * 3600 + 5)).not.toThrow();
+    // 点击右下翻页键应滚动日志窗口，下一行点击命中第 2 条消息
+    expect(cascoGreyAlarmAt(d, 430, 540)).toBeUndefined();
+    expect(cascoGreyAlarmAt(d, 100, 475)?.m).toBe('车门未锁闭');
   });
 });
