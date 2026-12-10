@@ -1,12 +1,11 @@
 import type { LineUiData } from '../../ui';
-import { LINE14_UI } from '../line14/ui';
 
 /** 11号线界面文案。DMI 按 11A02 实拍（青绿底，tealPanel）；站台 PIS 用 2 号线普通站台的横屏
- * （用户决定 2026-11-14）。DMI 告警字样沿用 14 号线【假设】。故障处置说明按本线司机驾驶、无 TBTC 后备写，
+ * （用户决定 2026-11-14）。DMI 告警字样独立写出【假设】（L11-31）。故障处置说明按本线司机驾驶、无 TBTC 后备写，
  * 只写仿真里真会发生的处置（不沿用 14 号线随车人员/FAM 或 2 号线 TBTC/DTO 的说法）；没列的用通用司机版。 */
 export const LINE11_UI: LineUiData = {
-  ...LINE14_UI,
-  dmiStyle: 'tealPanel', pisStyle: 'landscape',
+  dmiStyle: 'tealPanel', pisStyle: 'landscape', dmiSpeedWarning: 'target',
+  dmiAlarms: { speedWarning: '速度警告', emergencyBrake: '列车施加紧急制动' },
   documentTitle: '上海轨道交通11号线 ATS 中央监视',
   bootTitle: '上海轨道交通11号线 · ATS 中央监视',
   desktopTitle: '上海轨道交通11号线 ATS 模拟器',

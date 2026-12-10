@@ -1,5 +1,4 @@
 import type { CoreLineData, CrossoverDef, DepotDef, PairDef, SidingDef, StationData, TailDef } from '../../types';
-import { LINE14_CORE } from '../line14/line14';
 
 /** 11号线：嘉定北—迪士尼主线，花桥—上海赛车场支线在嘉定新城汇入。
  *
@@ -241,9 +240,10 @@ const OFF_PEAK_STORAGE = {
   weekend: [{ from: H(6, 30), need: H(21, 30), to: H(21, 30) }],
 };
 export const OPERATIONS: CoreLineData['OPERATIONS'] = {
-  ...LINE14_CORE.OPERATIONS,
-  // 11号线是 6A、司机驾驶（ATO），不继承14号线的 UTO 作业表。
-  uto: undefined,
+  // 11号线独立数据，不继承其他线路（L11-31）。
+  autoDoorOpenDelay: [0.5, 1.5], // 【假设】自动门动作延迟预算
+  reverseKmh: 5, // 沿用通用人工退行限速
+  atoRandomOverrunProbability: .00002, // 【假设】每次进站十万分之二（D217）
   randomFaults: {
     // 用户决定（2026-11-15）：11号线单独一套，不照搬14号线（全自动功能故障在司机驾驶线上触发不了）。
     // 【假设】故障预算沿用14号线的量级，不是故障率统计；高峰窗口取 simulation 的工作日高峰时段。

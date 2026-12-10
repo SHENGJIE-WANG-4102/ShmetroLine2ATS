@@ -356,3 +356,9 @@
 ## L11-30 出站信号 TDT 剩 9 s 变绿（用户决定，2026-11-29）
 
 - 用户决定：站台出站信号在 TDT 剩 9 s 时变绿。`index.ts` `signalling.starterClearS: 9`，机制见 D241。
+
+## L11-31 11 号线数据彻底脱钩 14 号线（2026-12-10）
+
+- 清理 `src/data/lines/line11/` 下 4 个文件（`line11.ts`、`physics.ts`、`simulation.ts`、`ui.ts`）对 `../line14/*` 的跨线 import 与对象展开（此前会悄悄把 14 号线的 `serialReversingEntries: ['FBD', 'GQD']` 等字段带进 11 号线，修改 14 号线数据时也会误伤 11 号线）。
+- 所有继承字段原样显式写进 11 号线自己的数据文件，不再跨线 import。
+- 验证：11 号线与 14 号线改前改后两种日型 `plan-hash` 共 8 个哈希逐位一致；`tsc --noEmit` 与 `check-rules` 通过。

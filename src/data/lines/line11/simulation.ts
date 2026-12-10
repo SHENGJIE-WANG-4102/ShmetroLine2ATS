@@ -2,7 +2,6 @@ import { EVENING_SECTION_RUN_BANDS } from './running';
 import type { SimulationData, ServiceData } from '../../simulation';
 import type { Period, Template } from '../../../sim/timetable';
 import { LINE11_PHYSICS, LINE11_ENERGY } from './physics';
-import { LINE14_SIMULATION } from '../line14/simulation';
 
 const H = (h: number, m = 0) => h * 3600 + m * 60;
 
@@ -114,7 +113,6 @@ const patrols: SimulationData['timetable']['patrols'] = [
 export const LINE11_SIMULATION: SimulationData = {
   physics: LINE11_PHYSICS, energy: LINE11_ENERGY,
   calibration: {
-    ...LINE14_SIMULATION.calibration,
     dwellModel: 'station', // 图定停站按本线站表；官方只到分钟，逻辑为主
     // 用户 2026-11-29：日客流 77～120 万人次（双休日最低～工作日最高）。每日在中心值 ±5% 内抽（calibration 的通用规则），
     // 所以中心取 120/1.05、77/0.95。
@@ -128,6 +126,9 @@ export const LINE11_SIMULATION: SimulationData = {
       weekday: { stationWeights: [], amplitude: 0, morning: 8, evening: 18, width: 2 },
       weekend: { stationWeights: [], amplitude: 0, morning: 8, evening: 18, width: 2 },
     },
+    // 【假设】门动作与客流停站上下限占位，独立声明不跨线继承（L11-31）
+    plannedDoorBudget: 12, plannedCloseBudget: 8,
+    maxDwellBusy: 70, maxDwell: 60, doorsPerSide: 40, exchangePerDoor: 2.2,
     // 用户决定（2026-11-15，L11-03）：TDT 最短 20 s，开门到位起算。D220：最短图定停站 = 停稳到门开好约 4.4 s
     // + TDT 20 s + 倒计时归零到平均起动（COUNTDOWN_LEAD_S，约 14.7 s）≈ 39 s。
     minDwell: 39,
@@ -136,10 +137,10 @@ export const LINE11_SIMULATION: SimulationData = {
     // 20% 的概率更晚（密度线性减小到归零后 10 s）【假设：概率】；曹杨路和其他站同一规则。
     driverCloseRule: { closeFromS: 12, typicalToS: 5, lateProbability: .2, overrunMaxS: 10, lampDelayS: 5, startAfterLampS: [6, 15] },
   },
-  gradient: { ...LINE14_SIMULATION.gradient, depths: {}, river: null }, // 【假设】缺11号线纵断面，按平坦隧道处理
+  gradient: { depths: {}, stationDepth: 14, elevated: 12, ground: 1, flat: 115, ramp: .024, valley: .003, maxDip: 9, river: null }, // 【假设】缺11号线纵断面，按平坦隧道处理
   holiday: { calendar: [], returnRuns: [], closure: null, surges: [] },
   pis: {
-    timing: LINE14_SIMULATION.pis.timing,
+    timing: { pageMs: 8000, scrollingPageMs: 15000, footerMs: 3000, slideMs: 350, footerSlideMs: 300, englishWidthsPerSecond: .15 },
     defaults: { DN: 'DSL', UP: 'HQ' },
     destinations: [
       { station: 'DSL', first: 'firstE', last: 'lastE', alternatives: [] },
