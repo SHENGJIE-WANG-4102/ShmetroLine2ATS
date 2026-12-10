@@ -29,11 +29,12 @@ const C = {
   yellow: '#f2e246',
   green: '#2ccd3b',
   orange: '#f29b38',
-  logBg: '#edf3f8',
-  logBorder: '#7d92ab',
+  logBg: '#171d29',
+  logBorder: '#dbe9f6',
   logHl: '#cde6f7',
-  logText: '#14233c',
-  logAlarm: '#b91c1c',
+  logHlText: '#14233c',
+  logAlarm: '#ff8a8a',
+  logWarn: '#ffe36a',
   key: '#9ec9e6',
   keyBorder: '#d6ecfb',
   keyInk: '#17344d',
@@ -194,10 +195,10 @@ function trainHeadFront(c: CanvasRenderingContext2D, x: number, y: number) {
   c.lineJoin = 'miter';
 }
 
-/** 右上发车指示（实拍）：可发车为亮黄实心上行箭头，不可发车为粗白 X 叉中嵌车头轮廓。 */
+/** 右上发车指示（用户确认）：可发车为亮黄上行箭头；不可发车为同款上行箭头上面打大叉。 */
 function departureMark(c: CanvasRenderingContext2D, x: number, y: number, ready: boolean) {
-  if (ready) {
-    c.fillStyle = C.yellow;
+  const arrow = (col: string) => {
+    c.fillStyle = col;
     c.beginPath();
     c.moveTo(x, y - 22);
     c.lineTo(x + 15, y - 5);
@@ -208,26 +209,18 @@ function departureMark(c: CanvasRenderingContext2D, x: number, y: number, ready:
     c.lineTo(x - 15, y - 5);
     c.closePath();
     c.fill();
+  };
+  if (ready) {
+    arrow(C.yellow);
     return;
   }
+  arrow('#7b8fa6');
   c.strokeStyle = C.ink;
-  c.lineWidth = 6.5;
+  c.lineWidth = 5.5;
   c.lineCap = 'butt';
   c.beginPath();
-  c.moveTo(x - 18, y - 18); c.lineTo(x + 18, y + 18);
-  c.moveTo(x + 18, y - 18); c.lineTo(x - 18, y + 18);
-  c.stroke();
-  c.fillStyle = C.mid;
-  c.beginPath();
-  c.arc(x, y - 2, 6, Math.PI, 0);
-  c.lineTo(x + 7, y + 8);
-  c.lineTo(x + 9, y + 17);
-  c.lineTo(x - 9, y + 17);
-  c.lineTo(x - 7, y + 8);
-  c.closePath();
-  c.fill();
-  c.strokeStyle = C.ink;
-  c.lineWidth = 1.6;
+  c.moveTo(x - 19, y - 19); c.lineTo(x + 19, y + 19);
+  c.moveTo(x + 19, y - 19); c.lineTo(x - 19, y + 19);
   c.stroke();
 }
 
@@ -499,7 +492,7 @@ export function drawCascoGrey(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiD
   dial(c, t);
   if (eb) palm(c, 350, 398, 0.85, C.red);
 
-  // ---- 左下亮底消息日志框（可翻页）
+  // ---- 左下深底白框消息日志框（同 2 号线 CASCO，可翻页）
   const log = d?.log ?? [];
   syncLogScroll(log);
   c.fillStyle = C.logBg;
@@ -507,18 +500,21 @@ export function drawCascoGrey(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiD
   c.strokeStyle = C.logBorder;
   c.lineWidth = 2;
   c.strokeRect(LOG.x, LOG.y, LOG.w, LOG.row * LOG.rows);
-  if (log.length) {
-    c.fillStyle = C.logHl;
-    c.fillRect(LOG.x + 2, LOG.y + 2, LOG.w - 4, LOG.row - 3);
-  }
   c.textAlign = 'left';
   c.textBaseline = 'middle';
-  c.font = `bold 15px ${FONT}`;
+  c.font = `16px ${FONT}`;
   for (let i = 0; i < LOG.rows; i++) {
     const e = log[logTop + i];
     if (!e) break;
-    c.fillStyle = e.k === 'alarm' ? C.logAlarm : C.logText;
-    c.fillText(`${fmtTime(e.t, false)} ${e.m}`, LOG.x + 10, LOG.y + i * LOG.row + LOG.row / 2, LOG.w - 20);
+    const ry = LOG.y + i * LOG.row;
+    if (i === 0) {
+      c.fillStyle = C.logHl;
+      c.fillRect(LOG.x + 2, ry + 2, LOG.w - 4, LOG.row - 3);
+      c.fillStyle = C.logHlText;
+    } else {
+      c.fillStyle = e.k === 'alarm' ? C.logAlarm : e.k === 'warn' ? C.logWarn : C.ink;
+    }
+    c.fillText(`${fmtTime(e.t, false)} ${e.m}`, LOG.x + 10, ry + LOG.row / 2, LOG.w - 20);
   }
   c.textBaseline = 'alphabetic';
 
