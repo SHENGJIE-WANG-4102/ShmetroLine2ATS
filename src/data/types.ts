@@ -1,5 +1,6 @@
 import type { SimulationData } from './simulation';
 import type { LineUiData, PisStyle } from './ui';
+import type { DayType } from '../sim/model';
 
 /** Shared schemas. Values and per-line evidence live under data/lines/. */
 export interface SourceRef {
@@ -48,6 +49,9 @@ export interface CrossoverDef {
 export interface LeadDef {
     depot: string;
     flow?: 'in' | 'out';
+    /** A yard with two leads where each direction enters by its own lead (港城路停车场): the portal
+     * of this direction takes this lead, so entries both ways need not queue on one throat. */
+    entryDir?: 'DN' | 'UP';
     /** With the depot's DepotDef.shunts: the 牵出线 (0 nearer the main) whose yard track this lead's
      * moves come from or go to (default: the lead's order among the depot's leads). */
     yardLine?: 0 | 1;
@@ -163,6 +167,9 @@ export interface FixedRun {
     alight: string[];
     depotFrom: string;
     depotTo: string;
+    /** Day types the run is published on. Absent: every day type (a weekday late train does not
+     * run on a weekend whose core service ends later). */
+    days?: DayType[];
 }
 
 export interface CoreLineData {
@@ -318,6 +325,10 @@ export interface CoreLineData {
     /** Longest a turning car may stand on an intermediate station's own middle track (s), by station id;
      * the track holds one car (the plan's place calendar), so only one car stands there at a time. */
     longStand?: Record<string, number>;
+    /** Longest a car may stand at a line end between arrival and departure (s), by station id; absent,
+     * the end's interval rule (D173). A terminal whose tail holds several cars through a sparse spell
+     * (晚平峰虹桥火车站候发) sets it in the line's data. */
+    lineEndLayover?: Record<string, number>;
     depotReturns: {
         depot: string;
         dir: "UP" | "DN";

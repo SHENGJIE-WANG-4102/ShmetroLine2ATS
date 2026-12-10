@@ -17,12 +17,14 @@ import { LINE } from '../data/current';
 import { formatDrivingMode } from './drivingMode';
 import { drawStatusGrid, statusGridAlarmAt } from './dmiStatusGrid';
 import { drawTeal, tealAlarmAt } from './dmiTeal';
+import { drawAlstomBlue, alstomAlarmAt } from './dmiAlstomBlue';
 import { startCue, departureCue, atoLampState } from './departCue';
 
 const STYLES = {
   navyDial: { brand: 'CASCO', draw: null, alarmAt: null },
   statusGrid: { brand: '', draw: drawStatusGrid, alarmAt: statusGridAlarmAt },
   tealPanel: { brand: '', draw: drawTeal, alarmAt: tealAlarmAt },
+  alstomBlue: { brand: 'ALSTOM', draw: drawAlstomBlue, alarmAt: alstomAlarmAt },
 } as const;
 const STYLE = STYLES[LINE.ui.dmiStyle ?? 'navyDial'];
 

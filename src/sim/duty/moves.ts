@@ -20,7 +20,7 @@ import {
   TEMPLATES, periodAt, openingAnchors, DEPOT_ENTRY_CLEAR, depotMoves, terminalOccupancy, portalUsable, INTERMEDIATE_WAIT,
   noDepotReturnBefore, officialIntervalAt, lineEndStand as lineEndStandAt, leadMoveConflict, type LeadMove, depotIndex, platformBerth,
 } from '../timetable';
-import { berthRoundTripReachable, buildRouteTable, type RouteTable } from '../routeTable';
+import { berthRoundTripReachable, buildRouteTable, routeReachesBerth, type RouteTable } from '../routeTable';
 import { OPERATIONS, SIMULATION, STATIONS } from '../../data/current';
 import { ahead, lineEnd as terminus, sharedTransferLink } from '../topology';
 import { stationPath } from '../topologyOrder';
@@ -130,7 +130,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
    * runs on or turns. An added train turns at an intermediate station, own tracks or not, within D47's
    * limit (applyOverlay turnWait, validatePlan LAYOVER_LONG). */
   const waitLimit = (st: number, turn: boolean, at: number, car?: GenTrip) => !turn ? THROUGH_WAIT
-    : lineEnd(st) ? lineEndStand(st, at)
+    : lineEnd(st) ? Math.max(lineEndStand(st, at), OPERATIONS.lineEndLayover?.[STATIONS[st].id] ?? 0)
     // a car brought to an intermediate station's own turnback tracks for a departure (`car` unset) waits there for its
     // slot, up to MAX_LAYOVER: a peak stream leaves no gap to run it in just before (D210)
     : ownTracks(st) && !addedTrip(car) ? (car ? lineEndStand(st, at) : Math.max(MAX_LAYOVER, lineEndStand(st, at)))
@@ -658,12 +658,25 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
       const depot = depotIndex(topo, source.depot), dir = source.incoming, back = opposite(dir);
       if (depot < 0) continue;
       const ex = exitStation(topo, depot, dir), en = entryStation(topo, depot, back);
-      const head = storageArrivalBerth(topo, place.berth, dir), tail = storageArrivalBerth(topo, place.berth, back);
+      const head = storageArrivalBerth(topo, place.berth, dir), second = storageArrivalBerth(topo, place.berth, back);
+      // A one-way turnback stub (a dead-end siding reached from one main, 江湾体育场) has no
+      // second stopping head: the car changes ends where it stands and leaves the way it came,
+      // so its departure uses the same berth and the exit is that reversal, not a route.
+      const turn = turnbackAt(topo, P, dir);
+      const oneWay = second === undefined && place.track === 'turnback' && turn?.kind === 'rear'
+        && turn.berths.some(b => topo.berths[b].link === track);
+      const tail = second ?? (oneWay ? head : undefined);
       const there = moveStops(dir, ex, P, window.from), home = moveStops(back, P, en, window.to);
       if (head === undefined || tail === undefined || !there || !home || there.stops.length < 2 || home.stops.length < 2) { reason = '泊位进出路径'; continue; }
       let table = routeTables.get(topo);
       if (!table) routeTables.set(topo, table = buildRouteTable(topo));
-      if (!berthRoundTripReachable(topo, table, platformBerth(topo, there.stops.at(-2)!.st, dir), head, tail,
+      if (oneWay) {
+        // only the way in is a normal route; the car reverses out of the stub to depart
+        const approach = topo.routes.some(route => !route.wrongDir
+          && route.berths.includes(platformBerth(topo, there.stops.at(-2)!.st, dir))
+          && (route.berths.includes(head) || routeReachesBerth(topo, table, route.end, head)));
+        if (!approach) { reason = '泊位进出路径'; continue; }
+      } else if (!berthRoundTripReachable(topo, table, platformBerth(topo, there.stops.at(-2)!.st, dir), head, tail,
         platformBerth(topo, home.stops[1].st, back))) { reason = '泊位进出路径'; continue; }
       const yard = yards[depot], run = there.stops.at(-1)!.arr - window.from;
       const arrives = (stops: PlanStop[]) => stops.at(-1)!.arr >= window.from - 1e-6 && stops.at(-1)!.arr <= window.from + STANDBY_SLIP;

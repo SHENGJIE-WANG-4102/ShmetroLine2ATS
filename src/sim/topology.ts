@@ -513,6 +513,8 @@ interface LeadOut {
   /** with DepotDef.shunts: the depot's 牵出线 group (shuntGroups), and the line whose yard track it uses */
   group?: number;
   yardLine?: 0 | 1;
+  /** the direction this lead is the yard's entry for (LeadDef.entryDir) */
+  entryDir?: 'DN' | 'UP';
   /** chainage of the lead's main-line turnout(s) */
   mainCh: number;
   station: number;
@@ -1036,11 +1038,11 @@ export function buildTopology(): Topology {
     const ls = newLink(from.id, T.id, Math.abs(endCh - from.chain), 'SID', 0, from.chain, endCh);
     ls.limit = TURNOUT_SPEEDS.siding;
     if (grouped) {
-      leads.push({ depot: di, flow: lead.flow ?? 'shared', throat: T.id, j1: -1, gate: -1, links: [], stub: ls.id, mainCh, station, s, group: -1, yardLine: lead.yardLine });
+      leads.push({ depot: di, flow: lead.flow ?? 'shared', throat: T.id, j1: -1, gate: -1, links: [], stub: ls.id, mainCh, station, s, group: -1, yardLine: lead.yardLine, entryDir: lead.entryDir });
       return ls.id;
     }
     const { j1, gate, links: yard } = yardTrack(T, s, di, lead.flow);
-    leads.push({ depot: di, flow: lead.flow ?? 'shared', throat: T.id, j1, gate, links: yard, stub: ls.id, mainCh, station, s });
+    leads.push({ depot: di, flow: lead.flow ?? 'shared', throat: T.id, j1, gate, links: yard, stub: ls.id, mainCh, station, s, entryDir: lead.entryDir });
     return ls.id;
   };
   for (const sb of sidings) {
@@ -1797,8 +1799,10 @@ export function buildTopology(): Topology {
         const len = (ld: LeadOut) => exit
           ? reachLen(ld.group === undefined ? ld.links[1] : nodes[ld.throat].toe!, -1, 4000, (l, d) => l === plat && d === want)
           : reachLen(plat, want, 4000, (l, d) => ld.group === undefined ? l === ld.links[2] && d === 1 : outs(ld).includes(l) && d === 1);
-        const best = (exit ? exits : entries).map((ld) => ({ ld, len: len(ld) })).filter((x) => x.len < Infinity)
-          .sort((a, b) => a.len - b.len)[0];
+        const cands = (exit ? exits : entries).map((ld) => ({ ld, len: len(ld) })).filter((x) => x.len < Infinity);
+        // a yard whose two leads each take one direction's entries (LeadDef.entryDir) uses that lead
+        const preferred = exit ? [] : cands.filter((x) => x.ld.entryDir === t);
+        const best = (preferred.length ? preferred : cands).sort((a, b) => a.len - b.len)[0];
         if (best) return { station: S, reverse, path: own.indexOf(best.ld) };
       }
       // nothing runs on from the end of the line, or comes in from beyond it: there the other

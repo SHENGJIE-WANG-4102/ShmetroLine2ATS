@@ -1305,7 +1305,7 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
   const reserved = new Set<number>();
   const factor = (t: number) => dwellFactorAt(ctx.dayType,t);
   const index = new DepIndex(requests);
-  for (const run of runs) {
+  for (const run of runs.filter(r => !r.days || r.days.includes(ctx.dayType))) {
     const from=stationIndex(run.from), to=stationIndex(run.to);
     const direction: TrackDir = ahead('DN',from,to) ? 'DN' : 'UP';
     const back: TrackDir = direction === 'DN' ? 'UP' : 'DN';
@@ -1313,9 +1313,10 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
     for (const departure of run.departures) {
       const fixed=buildStops(ctx,direction,from,to,departure,true,1,st=>board.has(st)||alight.has(st));
       for (const p of fixed) if (alight.has(p.st)) p.noBoard=true;
-      // D268: a car arriving at the origin turns there into the fixed run (no feeder, no car out of a yard)
+      // D268: a car arriving at the origin turns there into the fixed run (no feeder, no car out of a yard).
+      // The wait may use the terminal's full layover (周末延时车与末班车在虹桥火车站前后节拍不齐).
       const turning=turnbackAt(topo,from,back) ? requests.filter(t=>t.dir===back&&t.to===from&&!reserved.has(t.id)&&!t.locked&&!published.has(t.id)
-        && !isPublishedOrigin(ctx,t)&&t.stops.at(-1)!.arr+minTurn(from)<=departure&&departure-t.stops.at(-1)!.arr<=900)
+        && !isPublishedOrigin(ctx,t)&&t.stops.at(-1)!.arr+minTurn(from)<=departure&&departure-t.stops.at(-1)!.arr<=MAX_LAYOVER)
         .sort((a,b)=>b.stops.at(-1)!.arr-a.stops.at(-1)!.arr)[0] : undefined;
       if(turning){
         reserved.add(turning.id); turning.locked=true;
@@ -1396,17 +1397,23 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
   for(const pair of pairs){
     const service=requests[pair[2]],depot=pair[3],target=depot>=0?entryStation(topo,depot,service.dir):-1;
     if(target===service.to)continue;
-    if(target<0||!ahead(service.dir,service.to,target)){
+    // A fixed run may end at a line end with its yard behind it (周末延时到虹桥火车站): the car
+    // turns there and runs back the other way to the portal, as any return that changes ends does.
+    const back:TrackDir=service.dir==='DN'?'UP':'DN';
+    const forward=target>=0&&ahead(service.dir,service.to,target);
+    const reversed=target>=0&&!forward&&turnbackAt(topo,service.to,service.dir)!==null&&ahead(back,service.to,target);
+    if(target<0||(!forward&&!reversed)){
       issues.push({severity:'error',code:'UNASSIGNED',t:service.stops.at(-1)!.arr,text:`定点班车终点没有同向可达的载客回段路径`});continue;
     }
+    const dir=forward?service.dir:back;
     const arrival=service.stops.at(-1)!.arr;
-    const earliest=arrival+plannedDwell(ctx.dayType,service.to,service.dir,arrival,factor(arrival));
+    const earliest=arrival+(forward?plannedDwell(ctx.dayType,service.to,service.dir,arrival,factor(arrival)):minTurn(service.to));
     const others=new DepIndex(requests.filter(t=>t.id!==service.id));
     let stops:PlanStop[]|undefined;
-    for(let offset=0;offset<=MAX_LAYOVER;offset+=5){const candidate=buildStops(ctx,service.dir,service.to,target,earliest+offset,true,factor);
-      if(others.clear(candidate,service.dir)){stops=candidate;break;}}
+    for(let offset=0;offset<=MAX_LAYOVER;offset+=5){const candidate=buildStops(ctx,dir,service.to,target,earliest+offset,true,factor);
+      if(others.clear(candidate,dir)){stops=candidate;break;}}
     if(!stops){issues.push({severity:'error',code:'UNASSIGNED',t:arrival,text:'定点班车载客回段没有可行时隙'});continue;}
-    const returning:ServiceRequest={id:requests.length,dir:service.dir,kind:'wd',from:service.to,to:target,stops,revenue:true,locked:true};
+    const returning:ServiceRequest={id:requests.length,dir,kind:'wd',from:service.to,to:target,stops,revenue:true,locked:true};
     requests.push(returning);index.add(returning);pair[4]=returning.id;
   }
   return {pairs,anchors,starts,issues};
@@ -3192,8 +3199,12 @@ export const MIN_HEADWAY = 90;
 export function frontTurnClear(ctx: PlanContext, trips: readonly Pick<Trip, 'id' | 'dir' | 'stops' | 'cancelled'>[], arrival: Pick<Trip, 'dir' | 'to' | 'stops'>, departure: number, excluded: Set<number>): boolean {
   if (turnbackAt(ctx.topo, arrival.to, arrival.dir)?.kind !== 'front') return true;
   const arr = arrival.stops.at(-1)!.arr;
+  // Only a train running *through* the station takes the platform the turning car occupies;
+  // one that starts or ends its run here is a terminal movement, laid out by the terminal's
+  // own places (航中路 station-front turn, 2026-12-11).
   return !trips.some(trip => !trip.cancelled && !excluded.has(trip.id) && trip.dir !== arrival.dir
-    && trip.stops.some(stop => stop.st === arrival.to && stop.dep > arr - MIN_HEADWAY && stop.arr < departure + MIN_HEADWAY));
+    && trip.stops.some((stop, i) => stop.st === arrival.to && i > 0 && i < trip.stops.length - 1
+      && stop.dep > arr - MIN_HEADWAY && stop.arr < departure + MIN_HEADWAY));
 }
 
 /** A single rear turnback dispatches its trains in arrival order (TAIL_ORDER):
