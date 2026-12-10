@@ -847,7 +847,7 @@ D178 提交后 9 种子压测：6 过 3 红（106、107、109），都是第二�
 - **依据**：[12-08 夜间现场](../field/field-2026-12-08-night.md)：视频 231421 23:14:29 车头进上海科技馆站东折返线、23:14:55 车尾通过、X1703 转红；浦东南路视频 232458/232538 显示终到广兰路的车在中间线站台；两处过夜均由用户 12-08 现场确认。
 - **【假设】** 次日由哪一班接车不是现场观察，现取 05:32（科技馆）、05:35（广兰路）；能推翻它的证据：次日早班从别的车场出车，或存车位置另有指定。广兰路中间线只作过夜，白天仍不作存车点（D170 的日间部分保留）。
 - **公共文件**：`src/data/types.ts`、`src/data/simulation.ts`、`src/sim/timetable.ts`、`src/sim/duty/planner.ts`、`src/sim/duty/moves.ts`、`src/sim/ats.ts`、`src/sim/operatingDay.ts`（`reconcileStabling`）、`src/sim/engine.ts`（跨日调用）、`scripts/stress-day2.ts`；线路数据 `src/data/lines/line2/line2.ts`、`simulation.ts`。测试：`tests/timetable.test.ts`（过夜位按日型、广兰路存车泊位只在有现场依据的日型保留、末班到达存车位）、`tests/stabling-carry.test.ts`（跨日三种情形）、`tests/fleet.test.ts`、`tests/test-line.test.ts`。
-- **结果**：工作日 694 趟 / 105 交路 / 0 issue，双休日 560 / 58 / 0；两处存车的晚间到达和次日出发都在图里，首末班不变。双日天气+随机调度压测 `work/fuzz-terminus4` 2/2 通过（种子 101 工作日、102 双休日，每天两天，0 完整性违例，库存 100 列）。
+- **结果**：工作日 694 趟 / 105 交路 / 0 issue，双休日 560 / 58 / 0；两处存车的晚间到达和次日出发都在图里，首末班不变。最终代码（含 D276，`modelHash 04668615`）两日天气+随机调度压测 5 例全部通过：批量种子 101–103 3/3、跨日种子 104（周五→周六）/105（周日→周一）2/2，每天两天，0 完整性违例，库存 100 列；周六 21:57 广兰路折返未再被过夜车堵住。
 - **跨日核对与补法**（2026-12-10 修正：不再瞬移车辆）：两种日型的过夜位置可以不同，跨日时在 `src/sim/operatingDay.ts` 的 `reconcileStabling` 里对齐一次（构造新一天时、搬运完成后）：
   - 昨夜停在正线存车位、今天图里同站还有存车位的车留在原地（工作日→工作日，同一列车次日接 05:32/05:35，由 `spawnStabled` 采纳）。
   - 今天图里没有这个存车位时，`reconcileStabling` 只把车交给调用方；`engine.ts` 对每列调用 `ats.ts` 的 `sendStoredHome` → 既有 D177 `withdrawStored`，车带着真实任务回最近可达车场（工作日→双休日：0201/0202 从科技馆/广兰路出发回车场）。跨日时不再 `removeTrain` + `putVehicle`；广兰路 124/125 在早班前已空出，双休日 21:57 的折返不会再被过夜车堵住。
