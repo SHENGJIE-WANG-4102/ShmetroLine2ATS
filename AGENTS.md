@@ -7,7 +7,7 @@
 | 谁 | 干什么 |
 |---|---|
 | Gemini Neon | 日常规划：拆目标、写任务单派给执行者、验收交付物、阶段审查。要子代理用 Hydrogen。 |
-| Codex（GPT）、Claude Code 里的 DeepSeek | 执行：按任务单写代码、跑验证、提交合并推送。 |
+| Codex（GPT）、Claude Code 里的 DeepSeek、Hydrogen（Antigravity） | 执行：按任务单写代码、跑验证、本地提交。 |
 | Claude（Antigravity） | 难题：死锁、查不出根因的 bug、公共核心重写、难的设计判断、重要改动抽查。额度少，只按「升级」来找。 |
 
 - 每条线在自己的 worktree（`.claude/worktrees/<线>`）干活；主目录分支 `claude/nifty-faraday-mdr3ug`（下称 main）只合并、打包。发现自己在主目录写代码：先提交，再搬进 worktree。
