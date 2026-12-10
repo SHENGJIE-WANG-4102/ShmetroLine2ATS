@@ -7,7 +7,7 @@
  */
 import { describeTask, type Sim } from './engine';
 import { DAY_STATE, DAILY_ALARM_KEY } from './state';
-import { yardCount, dayNumber, putVehicle, takeVehicle } from './yard';
+import { yardCount, dayNumber, takeVehicle } from './yard';
 import { overnightPlaces } from './timetable';
 import { STATIONS } from '../data/current';
 import { dateLabel, dayTypeOf, isoDate, parseIso } from './calendar';
@@ -57,16 +57,18 @@ export function standsAt(sim: Sim, tr: Train, id: number): boolean {
 
 /**
  * Reconcile last night's line storage with today's plan (D273). The two day
- * types need not store at the same places: a stored car whose place today's
- * plan does not use goes back to a yard during the night, and a stable start
- * with no carried car standing there takes a spare car from a yard, as the
- * opening day does. Both keep the fleet accounted for and keep a parked car
- * off a berth that today's service needs.
+ * types need not store at the same places. A stored car whose place today's
+ * plan does not use is sent back to a yard by its own duty (D177, real tasks).
+ * A stable start with no carried car standing there is an initialization
+ * placement: the day boundary has no planned move into the place (【假设】D273),
+ * so a car is taken from a yard and stands there before service. Both keep a
+ * parked car off a berth today's service needs.
+ * Returns the cars that must go home; the caller puts them under way.
  */
-export function reconcileStabling(sim: Sim, from: Sim) {
+export function reconcileStabling(sim: Sim, from: Sim): Train[] {
   const today = overnightPlaces(sim.topo, sim.plan.dayType);
   const yesterday = overnightPlaces(from.topo, from.plan.dayType);
-  if (!today.length && !yesterday.length) return;
+  if (!today.length && !yesterday.length) return [];
   const nearest = (station: number) => {
     const chain = sim.topo.stations[station].chain;
     return sim.topo.depots.map((d, i) => ({ i, apart: Math.abs(sim.topo.stations[d.station].chain - chain) }))
@@ -84,30 +86,34 @@ export function reconcileStabling(sim: Sim, from: Sim) {
     const car = idle.find(t => !kept.has(t) && at(t, place));
     if (car) kept.add(car);
   }
+  const sendHome: Train[] = [];
   for (const tr of idle) {
     if (kept.has(tr)) continue;
     const place = yesterday.find(p => at(tr, p));
+    // (today's plan still uses this station: its next duty adopts the car where it stands)
     if (!place || used.some(p => p.station === place.station)) continue;
-    const depot = nearest(place.station)[0];
-    sim.removeTrain(tr);
-    putVehicle(sim, depot, tr.vehicle);
-    sim.log('I', '车辆', `${tr.vehicle} 在${STATIONS[place.station].name}正线存车，今日不用，夜间回${sim.topo.depots[depot].name}`, { key: `stabling-return-${tr.vehicle}` });
+    sendHome.push(tr);
   }
   for (const place of used) {
     if (sim.trainList.some(t => at(t, place))) continue;
     // a car was expected at this place last night: its absence is an operational
     // loss, not a day-type gap, and D157 already cancels/relieves that duty
     if (yesterday.some(p => p.station === place.station)) continue;
-    const stable = sim.plan.blocks.find(b => b.start.kind === 'stable' && b.start.station === place.station && b.start.berth === place.berth);
+    const stable = sim.plan.blocks.find(b => b.start.kind === 'stable' && b.start.station === place.station
+      && (b.start.berth === place.berth || b.start.berth === place.arrivalBerth));
+    let placed = false;
     for (const depot of nearest(place.station)) {
       if (!yardCount(sim.yards[depot])) continue;
       const vehicle = takeVehicle(sim, depot, stable);
       if (!vehicle) continue;
       sim.stabledPool.push(vehicle);
-      sim.log('I', '车辆', `${STATIONS[place.station].name}存车位今日无车，${vehicle} 夜间从${sim.topo.depots[depot].name}调到存车位`, { key: `stabling-send-${place.station}` });
+      sim.log('I', '车辆', `${STATIONS[place.station].name}存车位今日无车，${vehicle} 从${sim.topo.depots[depot].name}放到存车位（跨日边界，仿真假设）`, { key: `stabling-send-${place.station}` });
+      placed = true;
       break;
     }
+    if (!placed) sim.log('B', '车辆', `${STATIONS[place.station].name}存车位今日无车，也没有可放的备车，首趟可能按 D157 处理`, { key: `stabling-send-${place.station}` });
   }
+  return sendHome;
 }
 
 /**

@@ -2603,6 +2603,12 @@ function leadReturnTasks(sim: Sim, tr: Train): Task[] | undefined {
   return undefined;
 }
 
+/** D273: the day-boundary reconciliation puts a stored car under way with the
+ * D177 return duty (the caller only knows it is not needed where it stands). */
+export function sendStoredHome(sim: Sim, tr: Train, reason: string) {
+  return withdrawStored(sim, tr, reason);
+}
+
 /** 用户决定（2026-11-05，D177）：无任务存车回段。Only a train standing idle in
  * storage with no further duty; it keeps its block's completed trips. */
 function withdrawStored(sim: Sim, tr: Train, reason: string) {

@@ -322,6 +322,13 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
       for (const p of stops) if (p.dep > (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6) p.noBoard = true;
       const serving = stops.slice(0, -1).some(p => p.stop && !p.noBoard);
       if (serving && positioning) for (const p of stops) if (p.stop && !wanted(p, dir)) p.noBoard = true;
+      // D268: a positioning exit that crosses the core with nobody to board there is only
+      // passing it to reach a departure on the other side: it must not carry there, and a
+      // run that is a supply move for the whole way is no service of its own at all.
+      if (noBoardMove && !stops.some(p => ahead('DN', CORE_W, p.st) && ahead('DN', p.st, CORE_E) && p.stop && !p.noBoard)) {
+        for (const p of stops) p.noBoard = true;
+        return { stops, revenue: false };
+      }
       if (stops.slice(0, -1).some(p => p.stop && !p.noBoard)) return { stops, revenue: true };
       // a service no train is wanted on: it calls as the trains around it do, boarding nobody
       if (serving) return { stops, revenue: false };
@@ -344,9 +351,12 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** set while a move that only positions a car is fitted: its way home (homeBy, OPERATIONS.positioningBoardsWhereWanted),
    * or its exit out of a depot to turn at a line end (feed, OPERATIONS.positioningExits): it boards only where wanted */
   let positioning = false;
+  /** set while fitting a supply run that must cross the core: it boards nobody (D268) */
+  let noBoardMove = false;
   const boardsWhereWanted = !!OPERATIONS.positioningBoardsWhereWanted;
   const moveStops = (dir: TrackDir, from: number, to: number, start: number) => {
-    const where = positioning, key = `${dir}${from},${to},${start}`, cache = where ? builtWanted : builtMoves;
+    const where = positioning, key = `${dir}${from},${to},${start}${noBoardMove ? ',closed' : ''}`,
+      cache = noBoardMove ? builtMoves : where ? builtWanted : builtMoves;
     let move = cache.get(key);
     if (move === undefined) { move = buildMove(dir, from, to, start, where); cache.set(key, move); }
     return move && { stops: move.stops.map(p => ({ ...p })), revenue: move.revenue };
@@ -356,9 +366,10 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   // in that stream (D178: the official west interval needs the morning
   // ramp's extra trains, which the bare pattern does not give).
   const outer = (p: PlanStop) => ahead('DN', p.st, CORE_W);
-  /** a move from→to may run there as far as the core goes: a supply move may run through the
-   * core interior only while `viaCore`; it depends on the two ends alone, not on the time */
-  const coreOpen = (from: number, to: number) => viaCore || !stationPath(from, to).some(st => ahead('DN', CORE_W, st) && ahead('DN', st, CORE_E));
+  /** the move has to cross the core interior (D268: a supply move may do so only while
+   * `viaCore`, and it may not board there: the requested core stream stays as laid out) */
+  const crossesCore = (from: number, to: number) => stationPath(from, to).some(st => ahead('DN', CORE_W, st) && ahead('DN', st, CORE_E));
+  const coreOpen = (from: number, to: number) => viaCore || !crossesCore(from, to);
   const outerQuiet = (stops: PlanStop[]) => (!stops.some(p => outer(p) && inOuterAlternation(periods, p.dep))
       || stops.slice(0, -1).every(p => !outer(p) || p.stop && !p.noBoard))
     && T('core', coreOpen(stops[0].st, stops.at(-1)!.st));
@@ -808,8 +819,11 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     if (!portalUsable(topo, depot, 'exit', dir) || OPERATIONS.naturalDepotMoves && dir !== d.dir && !lineEnd(P)) return false;
     // (an exit that turns at the line end to run the other way only positions the car: it is no service of its own)
     positioning = dir !== d.dir && !!OPERATIONS.positioningExits?.includes(topo.depots[depot].key);
+    // D268: a positioning exit (out to a line end and back) that has no call to make in the core
+    // only passes it to reach its departure: the core stream stays as laid out
+    noBoardMove = positioning && crossesCore(from, P);
     let move: ReturnType<typeof fitInto>;
-    try { move = fitInto(dir, from, P, d, stops => exitFits(yard, dir, stops)); } finally { positioning = false; }
+    try { move = fitInto(dir, from, P, d, stops => exitFits(yard, dir, stops)); } finally { positioning = false; noBoardMove = false; }
     if (!move) return false;
     if (dir !== d.dir) reserve(P, move.stops.at(-1)!.arr, dep(d));
     const folded = dir === d.dir && foldable(d, opts.runOn?.prefix, move.stops[0].dep);

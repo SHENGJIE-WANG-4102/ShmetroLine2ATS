@@ -129,6 +129,23 @@ describe('runtime terminus change through sim.command', () => {
     expect(current).toEqual(before);
   });
 
+  it('runs an accepted extension through the new terminus and its follow-on duty', () => {
+    const { tr } = fixture(KJG(), { kind: 'stable', station: KJG(), berth: 147 });
+    expect(sim.command({ c: 'changeTerminus', train: tr.id, station: LYL() }).ok).toBe(true);
+    const target = sim.topo.stations[LYL()].chain;
+    let reached = false;
+    while (sim.t < base.t + 4 * 3600 && sim.trains.has(tr.id)) {
+      sim.step();
+      if (sim.trains.has(tr.id)) reached ||= sim.trainChain(tr) >= target - 1e-6;
+    }
+    // accepted: the car really ran through 科技馆 to the new terminus and then
+    // completed the follow-on entry into the yard (the duty ended there)
+    expect(reached).toBe(true);
+    expect(sim.trains.has(tr.id)).toBe(false);
+    expect(sim.yards.flatMap(y => y.tracks.flat())).toContain(tr.vehicle);
+    expect(sim.inputLog.at(-1)).toMatchObject({ cmd: { c: 'changeTerminus', train: tr.id, station: LYL() } });
+  });
+
   it('offers only calls still ahead of the last trip and the next station beyond its end', () => {
     const { tr } = fixture(KJG(), { kind: 'stable', station: KJG(), berth: 147 });
     const options = ats.terminusOptions(sim, tr);

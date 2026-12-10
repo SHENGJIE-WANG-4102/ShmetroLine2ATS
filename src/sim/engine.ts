@@ -25,7 +25,7 @@ import { updateTrainMotion, indexBodies, refreshAuthority, withdrawAuthority } f
 import {
   buildRouteTable, type RouteTable, spawnDue, updateTrainTasks, runARS, driverRM, recordTrace,
   cmdTrainHold, cmdSkip, cmdTurnback, cmdChangeTerminus, cmdWithdraw, cmdRecoverService, cmdExchangeDuty, cmdAuthRM, cmdRescue, trainLabel,
-  extendTrainTasks, driverDoor, platformSide, doorEnable, atoButton,
+  extendTrainTasks, driverDoor, platformSide, doorEnable, atoButton, sendStoredHome,
 } from './ats';
 import { stopError } from './movement';
 import { initYards, vehicleName, initVehicles, maintainFleet, arrangeYard } from './yard';
@@ -271,9 +271,13 @@ export class Sim {
     if (from) {
       this.config = { ...this.config, depotStock: stock };
       carryTrains(this, from);
-      // Line storage may differ by day type: return a car today's plan does not use,
-      // and send a spare to a stable start that no carried car reaches.
-      reconcileStabling(this, from);
+      // Line storage may differ by day type: a car today's plan does not use goes
+      // back to a yard by its own duty (D177); a stable start no carried car reaches
+      // is placed from a yard at the day boundary (D273 assumption)
+      for (const tr of reconcileStabling(this, from)) {
+        const result = sendStoredHome(this, tr, '跨日存车调整');
+        if (!result.ok) this.log('B', '车辆', `${tr.vehicle} 存车回段未能开始：${result.msg}`, { key: `stabling-return-${tr.vehicle}`, train: tr.id });
+      }
     }
     // Opening workshop admissions can free a car away from an overfull
     // individual track. Arrange the ready stock against the published duties.
