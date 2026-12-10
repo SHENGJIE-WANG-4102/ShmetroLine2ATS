@@ -19,7 +19,7 @@
 - [车底运用、出入段与存车](decisions/rolling-stock.md)（42 条）：车底接续、出入段、存车与过夜、备车、加开、资源仲裁。
 - [车载、驾驶与车辆](decisions/onboard.md)（27 条）：驾驶模式、ATO、人工驾驶、车辆性能与故障、DMI 以外的车载行为。
 - [界面、报站与声音](decisions/ui-audio.md)（32 条）：ATS 画面、DMI、PIS、对标近景、报站和音效、实地录音素材。
-- [多线路、性能、测试与审计](decisions/platform.md)（15 条）：多线路接口、性能、测试与压测口径、审计整理。
+- [多线路、性能、测试与审计](decisions/platform.md)（16 条）：多线路接口、性能、测试与压测口径、审计整理。
 - [已取代的条目](decisions/archive.md)（14 条）
 - [长条目的过程记录](decisions/logs.md)：精简条目时删下来的原文（设计推导、停止现场、验收记录），只作历史；现行决定以主题文件为准。
 
@@ -313,4 +313,5 @@
 | D273 | [2 号线上海科技馆、广兰路正线过夜存车与次日接续（2026-12-09，用户决定）](decisions/rolling-stock.md) | 车底 | 部分取代 D170 过夜部分、D178 方案 A 两处；库存挪动例的 duty-balance 已修，高德仍 9/29 |
 | D274 | [空车/定位车的通过点按图定时刻控制（2026-12-09）](decisions/onboard.md) | 车载 | 0054 通过浦东南路 23:23:05.2（+1.2 s）；速度 33.6 km/h 对现场 22–24，剩余偏差已量化 |
 | D275 | [运行中改终点：通用调度命令（2026-12-09，用户决定随机调整口径）](decisions/operations.md) | 调度 | 通用 `changeTerminus`，进 inputLog/回放；020788 不进固定图 |
-| D276 | [调度员取消未进入的进路：已停稳的既有占车不再阻止取消（2026-12-10）](decisions/track-signalling.md) | 信号 | 部分取代 D3 的占用保持口径；种子 103 LIVENESS 修复 |
+| D276 | [调度员取消未进入的人工进路：无岔区段已停稳的既有占车不再阻止取消（2026-12-10）](decisions/track-signalling.md) | 信号 | 部分取代 D3 的占用保持口径；种子 103 LIVENESS 修复 |
+| D277 | [消除 timetable 两处过夜配置运行期 throw，改为排图报警并降级（2026-12-10）](decisions/platform.md) | 平台 | 清掉 D207 白名单残留；跨日重排不再因过夜配置抛崩 worker |

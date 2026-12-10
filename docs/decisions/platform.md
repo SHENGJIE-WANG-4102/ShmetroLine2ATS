@@ -475,3 +475,9 @@ validate-plan两日型、firstlast、gaode-compare的完整输出与基线逐字
 - 公共文件：`src/sim/model.ts`、`src/sim/engine.ts`、`src/sim/state.ts`、`src/sim/dayRandom.ts`、`src/sim/ats.ts`、`src/sim/movement.ts`、`src/sim/connections.ts`、`src/sim/yard.ts`、`src/sim/uto.ts`、`src/sim/operatingDay.ts`、`src/sim/worker.ts`、`src/sim/warmupCache.ts`、`src/sim/idbStore.ts`、`src/ui/app.ts`、`src/main.ts`、`scripts/bench.ts`（新）；测试 `tests/warmup-history.test.ts`（新）、`tests/round3.test.ts`、`tests/worker-command-replay.test.ts`。
 - 顺带：`worker-command-replay` 两处早已失败，都是测试跟不上：假 `self` 缺 `addEventListener`；快进在人工调度时会记「自动调度 开/关」（用户决定 2026-11-15），这算调度员介入、丢弃回放里未执行的操作，测试改用 `autoDispatch: true`，回到它要验证的原因码回放。
 - 没做：打包时预跑检查点（新 exe 第一次启动仍要从头预热一次）；压测从检查点开跑、esbuild 打包、多开几路（用户：等压测时再做）；多速率步进。
+
+## D277 消除 timetable 两处过夜配置运行期 throw，改为排图报警并降级（2026-12-10）
+
+- 定了什么：收掉 D207 留下的 `src/sim/timetable.ts` 最后两处运行期/排图 `throw new`（`overnightPlaces` 缺少过夜泊位、`layoutService` 无可用的过夜出车任务），改为向 `PlanIssue` 写入 `UNASSIGNED` 错误并跳过该项继续排图；两项从 `scripts/rules.ts` 白名单删除。
+- 为什么：跨日重排（`operatingDay` → `generatePlan`）会经过 `layoutService` 和 `overnightPlaces`，直接 throw 会把仿真 worker 抛崩，且违背「运行中不许 throw」。改为记录 `UNASSIGNED` 错误后，既在 `validatePlan` 里如实报红、又不在运行中崩溃。
+- 公共文件：`src/sim/timetable.ts`、`scripts/rules.ts`。测试：`tests/overnight-degrade.test.ts`（缺过夜泊位、无可用过夜出车任务两条均不抛异常且报 `UNASSIGNED`）。三条线正常排图 `plan-hash` 均不变。

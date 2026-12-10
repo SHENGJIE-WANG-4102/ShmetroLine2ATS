@@ -237,11 +237,17 @@ export function lineEndTurns(dayType: DayType, st: number, arrivals: readonly nu
   return { short, spare: [...spare, ...ready] };
 }
 
-export function overnightPlaces(topo: Topology, dayType?: DayType) {
-  return OPERATIONS.overnightStabling.filter(rule => !dayType || !rule.days || rule.days.includes(dayType)).flatMap(rule => {
+export function overnightPlaces(topo: Topology, dayType?: DayType, issues?: PlanIssue[]) {
+  const out: (Omit<typeof OPERATIONS.overnightStabling[number], 'station'> & { station: number; berth: number; arrivalBerth: number })[] = [];
+  for (const rule of OPERATIONS.overnightStabling) {
+    if (dayType && rule.days && !rule.days.includes(dayType)) continue;
     const station = STATIONS.findIndex(st => st.id === rule.station);
     const st = topo.stations[station];
-    return Array.from({ length: rule.count }, (_, index) => {
+    if (station < 0 || !st) {
+      issues?.push({ severity: 'error', code: 'UNASSIGNED', t: OPENING.dayStart, text: `过夜存车配置引用未知车站 ${rule.station}` });
+      continue;
+    }
+    for (let index = 0; index < rule.count; index++) {
       const stored = stablingBerth(topo, rule.kind === 'feeder' ? st.storageBerths[index] : st.turnbackBerths[index]);
       const platformFace = rule.kind === 'platform' && rule.track === 'turnback';
       // A middle-track platform stores on one face and departs from the other after reversing
@@ -254,10 +260,14 @@ export function overnightPlaces(topo: Topology, dayType?: DayType) {
           : platformBerth(topo, station, rule.departure)
         : rule.kind === 'feeder' && rule.preserveService && stored !== undefined ? storageArrivalBerth(topo, stored, rule.departure)
         : terminalFace ? departureBerthAfterReverse(topo, stored!, platformBerth(topo, station, rule.departure)) : stored;
-      if (berth === undefined) throw new Error(`${STATIONS[station].name} 缺少过夜泊位 ${index + 1}`);
-      return { ...rule, station, berth, arrivalBerth: platformFace || terminalFace ? stablingBerth(topo, st.turnbackBerths[index]) : berth };
-    });
-  });
+      if (berth === undefined) {
+        issues?.push({ severity: 'error', code: 'UNASSIGNED', t: OPENING.dayStart, text: `${STATIONS[station].name} 缺少过夜泊位 ${index + 1}` });
+        continue;
+      }
+      out.push({ ...rule, station, berth, arrivalBerth: platformFace || terminalFace ? stablingBerth(topo, st.turnbackBerths[index])! : berth });
+    }
+  }
+  return out;
 }
 
 const FIRST_LAST_COLUMNS = [['firstE', 'DN'], ['firstW', 'UP'], ['lastE', 'DN'], ['lastW', 'UP'], ['lastG', 'DN'], ['firstW2', 'UP'], ['lastW2', 'UP'], ['lastW3', 'UP']] as const;
@@ -1182,14 +1192,17 @@ export function layoutService(ctx: PlanContext) {
   for (const [id, trip] of trips.entries()) trip.id = id;
   // A terminal place with `origin` (上海科技馆) has no departure of its own: an existing through
   // run is cut back to start there, as a storage place's morning train is.
-  for (const place of overnightPlaces(topo, ctx.dayType).filter(place => place.kind === 'origin' || place.kind === 'platform' || (place.kind === 'terminal' && place.origin))) {
+  for (const place of overnightPlaces(topo, ctx.dayType, issues).filter(place => place.kind === 'origin' || place.kind === 'platform' || (place.kind === 'terminal' && place.origin))) {
     const candidate = trips.filter(trip => trip.stableBerth === undefined && trip.dir === place.departure
       && (place.kind === 'platform' ? trip.from === place.station
         : trip.from > place.station && !firstService.includes(trip) && !trip.locked)
       && trip.stops.some(stop => stop.st === place.station))
       .sort((a, b) => Number(STATIONS[b.from].id === place.origin) - Number(STATIONS[a.from].id === place.origin)
         || a.stops.find(stop => stop.st === place.station)!.dep - b.stops.find(stop => stop.st === place.station)!.dep)[0];
-    if (!candidate) throw new Error(`${STATIONS[place.station].name} 无可用的过夜出车任务`);
+    if (!candidate) {
+      issues.push({ severity: 'error', code: 'UNASSIGNED', t: OPENING.dayStart, text: `${STATIONS[place.station].name} 无可用的过夜出车任务` });
+      continue;
+    }
     if (candidate.from !== place.station) trimRoute(candidate, place.station, candidate.to, 'ins');
     candidate.stableBerth = place.berth;
   }

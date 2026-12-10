@@ -57,9 +57,6 @@ export const RULES: Rule[] = [
       ['src/sim/diagnostics.ts', 'Invalid command timeline'],
       ['src/sim/diagnostics.ts', 'Diagnostics infrastructure differs'],
       ['src/sim/warmupCache.ts', 'Invalid warm-up graph history'],
-      // D207: still open, to become a data self-check
-      ['src/sim/timetable.ts', '缺少过夜泊位'],
-      ['src/sim/timetable.ts', '无可用的过夜出车任务'],
     ],
   },
   {
