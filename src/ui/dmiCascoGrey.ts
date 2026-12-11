@@ -1,11 +1,14 @@
-/** 15 号线卡斯柯 DMI，版面按 2026-12-10 司机室两张实拍重排，复用 2 号线 CASCO 同源图标：
- * 左上当前级别/模式，顶中 2 号线同款侧面车头与站停倒计时，右上发车指示与中文门控模式；
+/** 15 号线卡斯柯 DMI，版面按 2026-12-10 司机室两张实拍重排，图标显示逻辑与 2 号线 CASCO 对齐：
+ * 左上当前级别/模式，顶中 2 号线同款侧面车头（静止显示、动车消失）与站停倒计时（门开好显示、扣车/折返显 HOLD），
+ * 右上发车指示（停站未满足打叉、满足 departureCue 亮黄箭头、动车隐藏）与中文门控模式；
  * 左侧 0–120 表盘（无外圈实线、5 km/h 一格、仅标 20–120、停站保留 0 刻度红标，支持超速/EB 变红）；
- * 右侧车门/屏蔽门、下一站/终点站、扣车/跳停、可用最高级别、定位/通信、2 号线同款停准六边形、正面车头与轮径校准；
- * 左下高对比亮底 3 行日志框 + 直角浅蓝翻页键（可循环翻页），右下直角亮度/音量合键与菜单；
- * 底色按用户要求保持深蓝灰高对比。 */
+ * 右侧车门（门使能/开门侧门叶与三角翼亮黄、另一侧白，关门锁闭与运行全白并隐去三角翼）、
+ * 屏蔽门（门开好后亮黄出现、关门锁闭后隐藏，故障红/旁路橙常显）、下一站/终点站、扣车/跳停、
+ * 可用最高级别、定位/通信、换向器方向六边形（前位上绿、后位下绿、零位白）、静态正面车头与轮径校准；
+ * 左下 3 行日志框 + 直角浅蓝翻页键（可循环翻页），右下直角亮度/音量合键与菜单。 */
 import type { DmiData, DmiMsg, TrainSnap } from '../sim/model';
 import { FONT_CN, fmtTime } from './theme';
+import { departureCue } from './departCue';
 
 const W = 760;
 const H = 640;
@@ -115,8 +118,8 @@ function trainFront(c: CanvasRenderingContext2D, x: number, y: number, scale: nu
   c.restore();
 }
 
-/** 2 号线 CASCO 同款停准六边形（dmi.ts:hexagon），按 d.stopWin 动态着色。 */
-function hexagon(c: CanvasRenderingContext2D, x: number, y: number, win: DmiData['stopWin']) {
+/** 换向器方向六边形（用户决定 2026-12-11）：前位上绿、后位下绿、零位两端白，中段保持实拍蓝身。 */
+function reverserHexagon(c: CanvasRenderingContext2D, x: number, y: number, reverser: -1 | 0 | 1) {
   const w = 15;
   const hh = 26;
   const path = () => {
@@ -136,10 +139,9 @@ function hexagon(c: CanvasRenderingContext2D, x: number, y: number, win: DmiData
   path();
   c.clip();
   const band = (y0: number, y1: number, col: string) => { c.fillStyle = col; c.fillRect(x - w, y0, w * 2, y1 - y0); };
-  if (win === 'ahead') { band(y - hh, y - hh / 2, C.green); band(y + hh / 2, y + hh, C.green); }
-  else if (win === 'aligned') band(y - hh / 2 - 3, y + hh / 2 + 3, C.green);
-  else if (win === 'short') band(y - hh, y - hh / 2, C.yellow);
-  else if (win === 'over') band(y + hh / 2, y + hh, C.yellow);
+  band(y - hh / 2, y + hh / 2, '#5bb4e5');
+  if (reverser === 1) band(y - hh, y - hh / 2, C.green);
+  else if (reverser === -1) band(y + hh / 2, y + hh, C.green);
   c.restore();
   path();
   c.strokeStyle = C.ink;
@@ -349,9 +351,10 @@ export function drawCascoGrey(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiD
   c.fillText(t.level, 36, 68);
   c.fillText(mode, 196, 68);
   const frontState = eb ? 'eb' : t.a > 0.05 ? 'traction' : t.a < -0.12 && t.v > 0.05 ? 'brake' : 'coast';
-  trainFront(c, 332, 26, 0.78, frontState);
+  // 对齐 2 号线（dmi.ts）：侧面车头仅在静止时显示，动车后消失
+  if (t.v < 0.05) trainFront(c, 332, 26, 0.78, frontState);
 
-  // 顶中站停倒计时（用户确认同 2 号线「站停时间」，扣车/折返显 HOLD）
+  // 顶中站停倒计时（对齐 2 号线：扣车/折返显 HOLD，门开好后显倒计时，进站/开门中/区间运行留空）
   c.textAlign = 'center';
   const held = t.hold || !!d?.stationHold || !!d?.turnHold || !!d?.departureBoard?.held;
   if (held) {
@@ -362,15 +365,10 @@ export function drawCascoGrey(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiD
     c.fillStyle = C.ink;
     c.font = `bold 40px ${FONT}`;
     c.fillText(String(Math.max(0, Math.floor(d.dep - now))), 488, 68);
-  } else if (t.v < 0.05) {
-    c.fillStyle = C.ink;
-    c.font = `bold 34px ${FONT}`;
-    c.fillText('--', 488, 66);
   }
 
-  // 右上发车指示 + 门控模式
-  const canDepart = !!(d?.startReady || d?.atoStart || d?.manualReady);
-  departureMark(c, 676, 46, canDepart);
+  // 右上发车指示（用户确认 2026-12-11：仅停站显示，满足 departureCue 亮黄箭头、否则打叉，动车后隐藏）+ 门控模式
+  if (t.v < 0.05) departureMark(c, 676, 46, departureCue(t, d, now));
   c.fillStyle = C.cyan;
   c.font = `bold 17px ${FONT}`;
   c.fillText('门控模式', 676, 112);
@@ -378,12 +376,12 @@ export function drawCascoGrey(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiD
   c.font = `bold 28px ${FONT}`;
   c.fillText(doorModeName(doorMode), 676, 166);
 
-  // ---- 车门 / 屏蔽门（2 号线同款门叶 + 实拍等高大三角翼）
+  // ---- 车门 / 屏蔽门（用户确认 2026-12-11：门使能或开门侧门叶+三角翼亮黄、另一侧白；关门锁闭及区间运行全白并隐去三角翼）
   const td = d?.trainDoor ?? (t.doors || t.doorSide ? 'open' : 'closed');
   const doorFault = td === 'fault' || td === 'isolated';
   const doorOpen = td === 'open' || td === 'opening' || td === 'closing' || t.doors || !!t.doorSide;
   const moving = td === 'closing' || td === 'opening';
-  const openSide: 'L' | 'R' = t.doorSide === 'R' ? 'R' : 'L';
+  const openSide = t.doorSide || t.platSide;
   const leafW = 22, leafH = 60, doorTop = 124;
   const sep = doorOpen ? 16 : 3;
   const lx = 456 - sep / 2 - leafW, rx = 456 + sep / 2;
@@ -404,37 +402,45 @@ export function drawCascoGrey(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiD
     if (td === 'fault') { c.moveTo(lx - 6, doorTop - 4); c.lineTo(rx + leafW + 6, doorTop + leafH + 4); }
     c.stroke();
   } else {
-    const sideHint = t.platSide === 'R' || t.platSide === 'L' ? t.platSide : t.doorSide;
-    const leftHighlight = doorOpen ? openSide === 'L' : sideHint === 'L';
-    const rightHighlight = doorOpen ? openSide === 'R' : sideHint === 'R';
-    doorWing(c, lx - 2, doorTop, leafH, -1, leftHighlight ? C.yellow : C.ink);
-    doorWing(c, rx + leafW + 2, doorTop, leafH, 1, rightHighlight ? C.yellow : C.ink);
+    const leftOpen = doorOpen && (openSide === 'L' || openSide === 'B');
+    const rightOpen = doorOpen && (openSide === 'R' || openSide === 'B');
+    const leftEnable = !doorOpen && t.v < 0.05 && !!t.doorEnable?.L;
+    const rightEnable = !doorOpen && t.v < 0.05 && !!t.doorEnable?.R;
+    const leftActive = leftOpen || leftEnable;
+    const rightActive = rightOpen || rightEnable;
+    if (leftActive || rightActive) {
+      doorWing(c, lx - 2, doorTop, leafH, -1, leftActive ? C.yellow : C.ink);
+      doorWing(c, rx + leafW + 2, doorTop, leafH, 1, rightActive ? C.yellow : C.ink);
+    }
     const arrowL: 1 | -1 | undefined = !moving ? undefined : td === 'closing' ? 1 : -1;
     const arrowR: 1 | -1 | undefined = !moving ? undefined : td === 'closing' ? -1 : 1;
-    doorLeaf(c, lx, doorTop, leafW, leafH, doorOpen && openSide === 'L' ? C.yellow : C.ink, doorOpen, arrowL);
-    doorLeaf(c, rx, doorTop, leafW, leafH, doorOpen && openSide === 'R' ? C.yellow : C.ink, doorOpen, arrowR);
+    doorLeaf(c, lx, doorTop, leafW, leafH, leftActive ? C.yellow : C.ink, doorOpen, arrowL);
+    doorLeaf(c, rx, doorTop, leafW, leafH, rightActive ? C.yellow : C.ink, doorOpen, arrowR);
   }
 
-  // 屏蔽门：2 号线同款粗框内实心条（开门/关门中亮黄，关门亮白，故障红/旁路橙）
-  const psd = d?.psd ?? (doorOpen ? 'open' : 'closed');
-  const psdOpen = psd === 'open' || psd === 'opening' || psd === 'closing';
-  const psdCol = psd === 'fault' ? C.red : psd === 'bypass' ? C.orange : psdOpen ? C.yellow : C.ink;
-  const psdSep = psdOpen ? 14 : 4;
-  const plx = 572 - psdSep / 2 - leafW, prx = 572 + psdSep / 2;
-  for (const px of [plx, prx]) {
-    c.strokeStyle = psdCol;
-    c.lineWidth = 3;
-    c.strokeRect(px, doorTop, leafW, leafH);
-    c.fillStyle = psdCol;
-    c.fillRect(px + 5, doorTop + 6, leafW - 10, leafH - 12);
-  }
-  if (psd === 'fault' || psd === 'bypass') {
-    c.strokeStyle = psdCol;
-    c.lineWidth = 3.5;
-    c.beginPath();
-    c.moveTo(plx - 6, doorTop + leafH + 4); c.lineTo(prx + leafW + 6, doorTop - 4);
-    if (psd === 'fault') { c.moveTo(plx - 6, doorTop - 4); c.lineTo(prx + leafW + 6, doorTop + leafH + 4); }
-    c.stroke();
+  // 屏蔽门（用户确认 2026-12-11，对齐 2 号线）：门开好后出现亮黄、关门锁闭后隐藏；仅故障红/旁路橙常显
+  const psd = d?.psd ?? 'none';
+  const psdFault = psd === 'fault' || psd === 'bypass';
+  const psdShow = psdFault || ((psd === 'open' || psd === 'closing') && !!d?.doorsDone);
+  if (psdShow) {
+    const psdCol = psd === 'fault' ? C.red : psd === 'bypass' ? C.orange : C.yellow;
+    const psdSep = psdFault ? 4 : 14;
+    const plx = 572 - psdSep / 2 - leafW, prx = 572 + psdSep / 2;
+    for (const px of [plx, prx]) {
+      c.strokeStyle = psdCol;
+      c.lineWidth = 3;
+      c.strokeRect(px, doorTop, leafW, leafH);
+      c.fillStyle = psdCol;
+      c.fillRect(px + 5, doorTop + 6, leafW - 10, leafH - 12);
+    }
+    if (psdFault) {
+      c.strokeStyle = psdCol;
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(plx - 6, doorTop + leafH + 4); c.lineTo(prx + leafW + 6, doorTop - 4);
+      if (psd === 'fault') { c.moveTo(plx - 6, doorTop - 4); c.lineTo(prx + leafW + 6, doorTop + leafH + 4); }
+      c.stroke();
+    }
   }
 
   // ---- 下一站 / 终点站 / 扣车 / 跳停
@@ -479,8 +485,8 @@ export function drawCascoGrey(c: CanvasRenderingContext2D, t: TrainSnap, d: DmiD
   c.fillStyle = t.comm ? C.ink : C.red;
   c.fillText(t.comm ? '有' : '无', 710, 368);
 
-  // ---- 停准六边形（2 号线同款动态）、正面车头图标、轮径校准
-  hexagon(c, 462, 418, d?.stopWin ?? 'none');
+  // ---- 换向器方向六边形、静态正面车头图标、轮径校准
+  reverserHexagon(c, 462, 418, t.reverser ?? 1);
   trainHeadFront(c, 524, 418);
   c.textAlign = 'center';
   c.fillStyle = C.ink;

@@ -836,7 +836,7 @@ export function updateTrainTasks(sim: Sim, tr: Train, dt = 0.1) {
       return;
     }
     const ps = sim.plat[p];
-    if (ps.esp) { tr.dwellUntil = Math.max(tr.dwellUntil, sim.t + 1); return; }
+    if (ps.esp) { setDepartureReadyAt(tr, Math.max(tr.dwellUntil, sim.t + 1), platformSide(sim, tr, p)); return; }
     // handed back to automatic driving before the driver opened: open now
     if (tr.doorsAwait && !tr.manual && sim.t >= (tr.autoOpenAt ?? 0)) startDoorCycle(sim, tr, st, p, tr.mode === 'RM');
     if(utoBusy(tr))return;
@@ -872,14 +872,11 @@ export function updateTrainTasks(sim: Sim, tr: Train, dt = 0.1) {
         driverDoor(sim,tr,platformSide(sim,tr,p));
         return;
       }
-      // 用户（2026-11-07）：ATO 关门时站停倒计时不许跳变。关门前显示的 DEP 就是按
-      // 图定关门预算倒推的发车时刻，关门后照旧显示它（与司机关门同一做法）。
-      const displayAt = dwellDepartureAt(tr);
+      // 用户（2026-11-07/12-11）：关门和发车放行重算只改 dwellUntil，不改停稳时锁定的发车倒计时目标。
       const extra = closeDoors(sim, tr, p);
       if (extra < 0) return;
       // driverCloseRule: the driver leaves a drawn time after the lamp, which lights after the doors lock
-      setDepartureReadyAt(tr, Math.max(sim.t + DOOR_CLOSE_S + extra, tr.autoStartAt ?? 0, draw ? sim.t + extra + driverDepartureDelayS(draw) : 0));
-      tr.departureDisplay = { stop: st, at: displayAt, readyAt: tr.dwellUntil, side: platformSide(sim, tr, p) };
+      setDepartureReadyAt(tr, Math.max(sim.t + DOOR_CLOSE_S + extra, tr.autoStartAt ?? 0, draw ? sim.t + extra + driverDepartureDelayS(draw) : 0), platformSide(sim, tr, p));
     }
     if (tr.doorsOpen || !psdSafe(ps) || sim.t < (tr.manual ? tr.doorLockedAt ?? 0 : tr.dwellUntil)) return;
     if (!tr.manual && !tr.atoDriver && sim.t < (tr.autoStartAt ?? 0)) return;
@@ -1018,15 +1015,22 @@ function arriveAtBerth(sim: Sim, tr: Train, task: Task) {
         complete(prev, end.arr);
     }
     recordTrace(sim, tr, true);
+    const stopTask = task;
+    const lockDisplay = () => {
+      if (tr.phase === 'dwell' && tr.tasks[0] === stopTask)
+        tr.departureDisplay = { stop: stopTask, at: tr.dwellUntil - COUNTDOWN_LEAD_S, readyAt: tr.dwellUntil, side: platformSide(sim, tr, p) };
+    };
     if (stopNeedsDoors(tr, task) && !tr.doorsOpen) {
       tr.autoOpenAt = tr.manual ? undefined : sim.t + OPERATIONS.autoDoorOpenDelay[0] + sim.rng() * (OPERATIONS.autoDoorOpenDelay[1] - OPERATIONS.autoDoorOpenDelay[0]);
       // Prepare the final target now; only physical opening is delayed.
       tr.doorsAwait = true;
       if (tr.manual) tr.dwellUntil = tr.depReadyAt = regulatedReady(sim, tr, task, task.minDwell ?? MIN_DWELL) ?? Math.max(sim.t + (task.minDwell ?? MIN_DWELL), task.dep ?? 0);
       else prepareDoorCycle(sim, tr, task, p, tr.mode === 'RM');
+      lockDisplay();
       return;
     }
     startDoorCycle(sim, tr, task, p, tr.mode === 'RM');
+    lockDisplay();
     return;
   }
   if (task.k === 'reverse') {
@@ -1143,6 +1147,10 @@ function turnOnPlatform(sim: Sim, tr: Train, st: StopTask) {
   const ready = Math.max(tr.depReadyAt, changeFrom + unattendedS) + Math.max(0, driverS);
   tr.depReadyAt = Math.max(tr.depReadyAt, ready);
   tr.dwellUntil = Math.max(tr.dwellUntil, changeFrom + unattendedS, ready);
+  if (tr.departureDisplay && tr.tasks[0]?.k === 'stop') {
+    tr.departureDisplay.at = tr.dwellUntil - COUNTDOWN_LEAD_S;
+    tr.departureDisplay.readyAt = tr.dwellUntil;
+  }
 }
 
 /** the stop has a door cycle: passengers, or a clear-out (清客) */
@@ -1176,7 +1184,9 @@ function prepareDoorCycle(sim: Sim, tr: Train, task: StopTask, p: number, noLink
   if (tr.extraDwell > 0) { dwell += tr.extraDwell; tr.extraDwell = 0; }
   const closeExtra = task.doors ? (ps.psd === 'bypass' ? BYPASS_EXTRA : ps.psdLinkFault || noLink ? PSL_EXTRA : 0) : 0;
   dwell += closeExtra;
-  tr.dwellUntil = regulatedReady(sim, tr, task, dwell) ?? (task.dep !== null ? Math.max(began + dwell, task.dep, began + 20) : began + dwell);
+  const target = regulatedReady(sim, tr, task, dwell) ?? (task.dep !== null ? Math.max(began + dwell, task.dep, began + 20) : began + dwell);
+  if (tr.departureDisplay?.stop === task) setDepartureReadyAt(tr, target, platformSide(sim, tr, p));
+  else tr.dwellUntil = target;
   tr.depReadyAt = began + dwell;
 }
 
@@ -1327,11 +1337,17 @@ export function dwellDepartureAt(tr: Train): number {
     ? display.at ?? tr.dwellUntil - COUNTDOWN_LEAD_S : tr.dwellUntil - COUNTDOWN_LEAD_S;
 }
 
-/** Door work or cab handover changes permission, not an existing display target. */
-export function setDepartureReadyAt(tr: Train, at: number) {
-  if (tr.phase === 'dwell' && tr.departureDisplay?.readyAt !== undefined) {
-    tr.departureDisplay.at = dwellDepartureAt(tr);
-    tr.departureDisplay.readyAt = at;
+/** Door work, mode change, cab handover or ESP changes permission, never an existing display target. */
+export function setDepartureReadyAt(tr: Train, at: number, side?: '' | DoorSide) {
+  if (tr.phase === 'dwell') {
+    const displayAt = dwellDepartureAt(tr);
+    if (tr.departureDisplay?.readyAt !== undefined) {
+      tr.departureDisplay.at = displayAt;
+      tr.departureDisplay.readyAt = at;
+      if (side && !tr.departureDisplay.side) tr.departureDisplay.side = side;
+    } else if (tr.tasks[0]?.k === 'stop') {
+      tr.departureDisplay = { stop: tr.tasks[0], at: displayAt, readyAt: at, side: tr.departureDisplay?.side || side || '' };
+    }
   }
   tr.dwellUntil = at;
 }
@@ -1361,15 +1377,12 @@ export function driverDoor(sim: Sim, tr: Train, side: DoorSide): { ok: boolean; 
     }
     if (!plat || !doorsCover(plat, side) || !tr.doorsOpen) { closeDoors(sim, tr, -1); return { ok: true, msg: `${word(side)}车门开始关闭` }; }
     if (st?.doors && doorCloseHold(sim, tr)) return { ok: false, msg: '列车车门无法关闭，等待处置' };
-    const displayAt = dwellDepartureAt(tr);
     const extra = closeDoors(sim, tr, p);
     if (extra < 0) return { ok: false, msg: '站台门无法关闭锁紧，等待车站处理（互锁解除）' };
     // driverCloseRule: the simulated driver leaves a drawn time after the lamp, which lights after the doors lock
     const draw = simulatedAmDriver(tr) && st ? driverCloseDraw(sim.streamSeed(), tr.id, tr.arrivedAt) : undefined;
-    setDepartureReadyAt(tr, Math.max(sim.t + DOOR_CLOSE_S + extra,simulatedAmDriver(tr)?tr.autoStartAt??0:0,
-      draw ? sim.t + extra + driverDepartureDelayS(draw) : 0));
-    if ((tr.manual || tr.atoDriver) && st)
-      tr.departureDisplay = { stop: st, at: displayAt, readyAt: tr.dwellUntil, side: plat };
+    setDepartureReadyAt(tr, Math.max(sim.t + DOOR_CLOSE_S + extra, simulatedAmDriver(tr) ? tr.autoStartAt ?? 0 : 0,
+      draw ? sim.t + extra + driverDepartureDelayS(draw) : 0), plat);
     return { ok: true, msg: `${word(side)}车门开始关闭${extra ? '，站台门由站务人员确认关闭' : ''}` };
   }
   const enabled = doorEnable(sim, tr);

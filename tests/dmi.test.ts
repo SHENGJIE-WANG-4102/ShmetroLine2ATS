@@ -298,11 +298,13 @@ describe('Line 15 casco grey DMI', () => {
 
  function mockCtx() {
   const texts: { s: string; x: number; y: number; col: string }[] = [];
+  const rects: { x: number; y: number; w: number; h: number; col: string }[] = [];
   const noop = () => {};
   const grad = { addColorStop: noop };
   const state: Record<string, unknown> = {
    fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left', textBaseline: 'alphabetic', lineCap: 'butt',
    createLinearGradient: () => grad, createRadialGradient: () => grad,
+   fillRect: (x: number, y: number, w: number, h: number) => { rects.push({ x, y, w, h, col: String(state.fillStyle) }); },
    fillText: (s: string, x: number, y: number) => { texts.push({ s, x, y, col: String(state.fillStyle) }); },
   };
   const c = new Proxy(state, {
@@ -312,7 +314,7 @@ describe('Line 15 casco grey DMI', () => {
    },
    set(target, prop, value) { target[prop as string] = value; return true; },
   }) as unknown as CanvasRenderingContext2D;
-  return { c, texts };
+  return { c, texts, rects };
  }
 
  function snap(over: Record<string, unknown> = {}) {
@@ -380,5 +382,28 @@ describe('Line 15 casco grey DMI', () => {
   expect(cascoGreyAlarmAt(d, 430, 540)).toBeUndefined();
   expect(cascoGreyAlarmAt(d, 100, 478)?.m).toBe('紧急制动：车门未锁闭');
   expect(cascoGreyAlarmAt(d, 20, 478)).toBeUndefined(); // 框外
+ });
+
+ it('aligns Line 15 icon visibility with Line 2 and maps the hexagon to reverser position', () => {
+  // 区间运行：无倒计时、无「--」、无黄屏蔽门、无黄门叶
+  const moving = mockCtx();
+  drawCascoGrey(moving.c, snap({ v: 15, phase: 'run', doors: false, doorSide: '', platSide: '', reverser: 1 }),
+   dmiData({ psd: 'closed', trainDoor: 'closed', doorsDone: false, dep: -1 }), 7 * 3600 + 5);
+  expect(moving.texts.map(t => t.s)).not.toContain('--');
+  expect(moving.rects.some(r => r.x > 540 && r.x < 610 && r.y >= 120 && r.y <= 190)).toBe(false);
+  // 换向器前位：六边形上半（y < 418）涂绿，下半不涂绿
+  expect(moving.rects.some(r => r.col === '#2ccd3b' && r.y < 405 && r.y + r.h <= 410)).toBe(true);
+  expect(moving.rects.some(r => r.col === '#2ccd3b' && r.y >= 425)).toBe(false);
+
+  // 换向器后位：六边形下半涂绿，上半不涂绿
+  const revBack = mockCtx();
+  drawCascoGrey(revBack.c, snap({ reverser: -1, doors: false, doorSide: '' }), dmiData({ psd: 'closed', trainDoor: 'closed', doorsDone: false }), 7 * 3600 + 5);
+  expect(revBack.rects.some(r => r.col === '#2ccd3b' && r.y < 405 && r.y + r.h <= 410)).toBe(false);
+  expect(revBack.rects.some(r => r.col === '#2ccd3b' && r.y >= 425)).toBe(true);
+
+  // 换向器零位：两端均不涂绿
+  const revZero = mockCtx();
+  drawCascoGrey(revZero.c, snap({ reverser: 0, doors: false, doorSide: '' }), dmiData({ psd: 'closed', trainDoor: 'closed', doorsDone: false }), 7 * 3600 + 5);
+  expect(revZero.rects.some(r => r.col === '#2ccd3b' && r.x >= 440 && r.x <= 480 && r.y >= 390 && r.y <= 450)).toBe(false);
  });
 });

@@ -518,3 +518,10 @@ ZC 不按长度重分（用户决定，维持 ZC1 蟠祥路—娄山关路、ZC2
 - 动了哪些公共文件：`src/data/types.ts`（`cabinGain`）、`src/ui/vvvf.ts`（有 `cabinGain` 就用它）、`scripts/vvvf-clips.sh`。11、14 号线没有 VVVF 录音，不受影响。
 - 测试：`tests/vvvf.test.ts`。原来断言 `0201`（02A01）没有录音、`inverterMode` 返回 off；现在改为断言四种老车型都选得到本车型的录音且带 `cabinGain`，「没有录音的车型」改用 `unknown`。
 - 探针：`work/vvvf-stock/`（`spec.py` 频谱叠速度，`pick.py` 挑段和出表）。
+
+## D284 TDT 发车倒计时停稳即锁定，与驾驶模式/放行时钟解耦（2026-12-11，用户决定）
+
+- 起因：用户反馈停站期间切换驾驶模式（FAM/ATO/ATPM/RM、接管/交还）等操作会导致 TDT / DMI 发车倒计时跳变。根因是 `arriveAtBerth` 清空 `departureDisplay` 后直到关门才建回，期间 `dwellDepartureAt` 直接读 `dwellUntil - COUNTDOWN_LEAD_S`；而 `setMode`、`commandMode`、AI 模拟司机 AM 关门（`driverDoor` 漏写 `departureDisplay`）、切人工后恢复自动重跑 `prepareDoorCycle`、站台 ESP 都会改写 `dwellUntil`，顺带把 TDT 带着跳。
+- 决定（用户决定 2026-12-11）：停稳时由 ATS 按图定/最小停站定一次发车倒计时目标并锁进 `departureDisplay`，之后切换驾驶模式、接管/交还、开关门、ESP 一律只通过 `setDepartureReadyAt` 改内部放行时钟 `dwellUntil`，不改变已锁定的倒计时目标（ATS 直接改写 `dwellUntil` 仍生效）。
+- 动了哪些公共文件：`src/sim/ats.ts`（`arriveAtBerth` 停稳锁定 `departureDisplay`、`prepareDoorCycle`/`esp`/`driverDoor` 统一走 `setDepartureReadyAt`、`setDepartureReadyAt` 兜底建锁）、`src/sim/dmi.ts`（`departureDisplay.side` 空串回退 `platformSide`）、`src/ui/dmiCascoGrey.ts`（15 号线 DMI 图标显示逻辑按 2 号线对齐，六边形改为换向器指示，见 L15-07）。
+- 验证：`tsc` 0 error、`check:rules` clean、`tests/driver.test.ts` 新增跨模式/模拟司机 AM 关门/ESP 稳定性用例、`tests/dmi.test.ts` 新增 15 号线图标显示与换向器六边形用例；全线回归通过。

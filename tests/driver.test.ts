@@ -137,6 +137,42 @@ describe('driver controls and physical enable',()=>{
   // opening late still lengthens the real stand
   expect(t.dwellUntil).toBeGreaterThan(target);
  });
+ it('keeps the TDT departure target stable across mode changes, simulated-AM closing and ESP',()=>{
+  const {s,t,side}=fixture();
+  t.mode='DTO';t.manual=false;t.atoDriver=false;t.doorsAwait=true;t.doorsOpen=false;t.doorSide='';
+  t.tasks=t.tasks.map((task,i)=>i===0&&task.k==='stop'?{...task,arr:s.t,dep:s.t+40}:task);
+  t.dwellUntil=t.depReadyAt=s.t+40;
+  const st=t.tasks[0];if(st.k!=='stop')throw new Error('stop');
+  const p=s.topo.berths[st.berth].platform;
+  t.departureDisplay={stop:st,at:s.t+40,readyAt:t.dwellUntil,side};
+  const target=computeDmi(s,t.id)!.dep;
+  expect(target).toBe(s.t+40);
+  // 站台 ESP 不推动已锁定的 TDT 倒计时
+  s.plat[p].esp=true;updateTrainTasks(s,t);
+  expect(computeDmi(s,t.id)?.dep).toBe(target);
+  expect(computeDmi(s,t.id)?.departureBoard?.at).toBe(target);
+  s.plat[p].esp=false;
+  // 停稳未开门时切 CM 再恢复自动重跑 prepareDoorCycle，TDT 不跳
+  expect(s.command({c:'manual',train:t.id,mode:'CM'}).ok).toBe(true);
+  expect(computeDmi(s,t.id)?.dep).toBe(target);
+  expect(s.command({c:'manual',train:t.id,mode:'RM'}).ok).toBe(true);
+  expect(computeDmi(s,t.id)?.dep).toBe(target);
+  expect(s.command({c:'manual',train:t.id,mode:'AUTO'}).ok).toBe(true);
+  updateTrainTasks(s,t);
+  expect(computeDmi(s,t.id)?.dep).toBe(target);
+  // 模拟司机 AM 关门后接管 AM、再切回 AUTO，TDT 全程不变
+  expect(s.command({c:'lineAto',on:true}).ok).toBe(true);
+  for(let i=0;i<35;i++)s.step();
+  expect(t.mode).toBe('AM');
+  expect(driverDoor(s,t,side).ok).toBe(true);
+  expect(computeDmi(s,t.id)?.dep).toBe(target);
+  expect(computeDmi(s,t.id)?.departureBoard?.at).toBe(target);
+  s.t=t.doorLockedAt!;doorMotionTick(s);
+  expect(s.command({c:'manual',train:t.id,mode:'AM'}).ok).toBe(true);
+  expect(computeDmi(s,t.id)?.dep).toBe(target);
+  expect(s.command({c:'manual',train:t.id,mode:'AUTO'}).ok).toBe(true);
+  expect(computeDmi(s,t.id)?.dep).toBe(target);
+ });
  it('keeps the rear swept path across multiple one-metre links instead of retaining one link',()=>{
   const {s,t,b}=fixture();
   // Boundary geometry fixture: a legal train footprint extends behind the
