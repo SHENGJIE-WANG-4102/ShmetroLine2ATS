@@ -8,8 +8,8 @@ export const LINE15_UI: LineUiData = {
   headerTitle: '上海轨道交通15号线列车自动监控系统',
   headerSubtitle: 'ATS · OCC 行车调度 · CBTC / FAM 全自动运行',
   lineNameEn: 'Line 15', pisColorCss: '#bca886', preferencePrefix: 'ats15',
-  // Phase 2 接线切 'cascoGrey'：dmiCascoGrey.ts 已独立实现，待线路注册时扩展 src/data/ui.ts 的联合类型。
-  dmiStyle: 'navyDial', pisStyle: 'landscape', dmiSpeedWarning: 'permitted',
+  // 独立卡斯柯灰蓝屏（L15-07）；Phase 2 接线时已在 LineUiData.dmiStyle 注册。
+  dmiStyle: 'cascoGrey', pisStyle: 'landscape', dmiSpeedWarning: 'permitted',
   // 日志字样依据 2026-12-10 DMI 实拍。
   dmiAlarms: { speedWarning: '速度警告', emergencyBrake: '紧急制动' },
   tripNumber: { prefix: '15', source: 'duty', digits: 3 },

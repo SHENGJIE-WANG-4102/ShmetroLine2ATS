@@ -928,6 +928,14 @@ export function layoutService(ctx: PlanContext) {
     // 05:20 first train does the same).
     const coreCycle = minTurn(CORE_E) + (OPERATIONS.platformTurnClear[STATIONS[CORE_E].id] ?? 0) + 10;
     let lastCoreOpening = -Infinity;
+    let lastUpRef = -Infinity;
+    // The reference departure of the last UP trip emitted, used to keep a
+    // period-entry slot from landing inside the previous period's tail.
+    const recordUp = (tr: ServiceRequest) => {
+      const ref = tr.stops.find(stop => stop.st === UP_REF);
+      if (ref) lastUpRef = ref.dep;
+      return tr;
+    };
     let t = service.openingUp?.at ?? firstThrough;
     for (let guard = 0; guard < 2000; guard++) {
       if (t >= lastReference.UP - .001) break;
@@ -944,7 +952,12 @@ export function layoutService(ctx: PlanContext) {
       const h = headwayAt(t, 'UP');
       if (entering && !tpl.peak && tpl.pattern.length === 1 && p.headwayTo === undefined && !('dir' in p)
         && p.from >= firstThrough && p.to <= lastReference.UP && p.to - p.from >= 3600 && p.to - t >= 3 * h) {
+        // Balancing moves the period's whole grid by up to half a headway either way. A grid
+        // phase is only defined modulo the headway, so when balancing lands within the minimum
+        // separation of the previous period's last departure (15 号线早高峰末班与平峰首班曾
+        // 倒挂 14 s), take the same phase one headway later instead (D283).
         t = balancedUpSlot(t, h);
+        if (t < lastUpRef + MIN_HEADWAY - 1e-6) t += h;
         p = streamAt(t, 'UP'); tpl = TEMPLATES[p.template];
       }
       if (p.steady) idx = Math.round((t - p.from - (tpl.openingAlternation ? upPhase : 0)) / peakHw(p, 'UP')) + (tpl.phase?.UP ?? 0);
@@ -966,12 +979,12 @@ export function layoutService(ctx: PlanContext) {
       if (route && !routeOpen('UP', route, routeStops!)) { route = undefined; routeStops = undefined; kind = 'big'; }
       if (route) {
         if (!precedesLast('UP', routeStops!)) break;
-        withdrawing(addTrip('UP', 'big', upFrom, route[0], routeStops!, true), kind);
+        withdrawing(recordUp(addTrip('UP', 'big', upFrom, route[0], routeStops!, true)), kind);
       }
       if (kind === 'big') {
         const stops = atReference('UP', E, W, UP_REF, t);
         if (!precedesLast('UP', stops)) break;
-        addTrip('UP', 'big', E, W, stops, true);
+        recordUp(addTrip('UP', 'big', E, W, stops, true));
       }
       if (kind === 'late') {
         break; // official airport last train is also CORE_E's last westbound service
@@ -985,13 +998,13 @@ export function layoutService(ctx: PlanContext) {
           const atInsert = buildStops(ctx, 'UP', CORE_E, W, t, true, factorAt).find(s => s.st === INSERT_ORIGIN)!.dep;
           const stops = buildStops(ctx, 'UP', INSERT_ORIGIN, W, atInsert, true, factorAt);
           if (!precedesLast('UP', stops)) break;
-          addTrip('UP', 'ins', INSERT_ORIGIN, W, stops, true);
+          recordUp(addTrip('UP', 'ins', INSERT_ORIGIN, W, stops, true));
         } else {
           if (opening) lastCoreOpening = t;
           const to=opening?W:CORE_W;
           const stops = atReference('UP', CORE_E, to, UP_REF, t);
           if (!precedesLast('UP', stops)) break;
-          addTrip('UP', opening ? 'ins' : 'small', CORE_E, to, stops, true);
+          recordUp(addTrip('UP', opening ? 'ins' : 'small', CORE_E, to, stops, true));
         }
       }
       idx++;

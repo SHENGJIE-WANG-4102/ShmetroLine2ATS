@@ -278,3 +278,107 @@ describe('Line 10 Alstom blue DMI', () => {
  });
 });
 
+
+describe('Line 15 casco grey DMI', () => {
+ let drawCascoGrey: typeof import('../src/ui/dmiCascoGrey').drawCascoGrey;
+ let cascoGreyAlarmAt: typeof import('../src/ui/dmiCascoGrey').cascoGreyAlarmAt;
+ let data: typeof import('../src/data/current');
+ let formatDrivingMode: typeof import('../src/ui/drivingMode').formatDrivingMode;
+ beforeAll(async () => {
+  vi.stubEnv('ATS_LINE', '15');
+  vi.resetModules();
+  ({ drawCascoGrey, cascoGreyAlarmAt } = await import('../src/ui/dmiCascoGrey'));
+  data = await import('../src/data/current');
+  ({ formatDrivingMode } = await import('../src/ui/drivingMode'));
+ });
+ afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+ });
+
+ function mockCtx() {
+  const texts: { s: string; x: number; y: number; col: string }[] = [];
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const state: Record<string, unknown> = {
+   fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left', textBaseline: 'alphabetic', lineCap: 'butt',
+   createLinearGradient: () => grad, createRadialGradient: () => grad,
+   fillText: (s: string, x: number, y: number) => { texts.push({ s, x, y, col: String(state.fillStyle) }); },
+  };
+  const c = new Proxy(state, {
+   get(target, prop) {
+    if (prop in target) return target[prop as string];
+    return noop;
+   },
+   set(target, prop, value) { target[prop as string] = value; return true; },
+  }) as unknown as CanvasRenderingContext2D;
+  return { c, texts };
+ }
+
+ function snap(over: Record<string, unknown> = {}) {
+  return {
+   id: 1, dto: '', vehicle: '15A01', svc: '15001', trip: '15001', tripId: 1,
+   vehicleNote: '', dest: '顾村公园', link: 0, off: 0, dir: 1, body: [],
+   v: 0, level: 'CBTC', comm: true, mode: 'DTO', eb: false, ebCause: '',
+   phase: 'dwell', tbStage: 'none', depotStage: 'none', delay: 0, load: 0.2,
+   hold: false, failed: false, doors: true, doorClosing: false, doorSide: 'L',
+   doorsAwait: false, platSide: 'L', inService: true, hot: false, chain: 0,
+   maReason: '', maDist: 100, vPermit: 40 / 3.6, nextSig: -1, task: '', kind: '',
+   rm: false, vTarget: 0, runStartedAt: 0, tgtV: 0, tgtD: 0, tgtReason: '', grade: 0,
+   slip: '', stopDist: 0, a: 0, manual: false, notch: 0, dwellLeft: 40, nextStation: 12,
+   ebReason: '', halt: null, stopErr: 0, drv: null, len: 141,
+   ...over,
+  } as unknown as Parameters<typeof drawCascoGrey>[1];
+ }
+
+ function dmiData(over: Record<string, unknown> = {}) {
+  return {
+   targetSpeed: 0, targetDistance: 100, speedWarning: false, train: 1, trainNo: 'T0150',
+   vehicleType: '15A01', dest: '顾村公园', next: '上海南站',
+   log: [
+    { t: 7 * 3600, k: 'alarm', m: '紧急制动：车门未锁闭' },
+    { t: 7 * 3600 + 1, k: 'info', m: 'ATC初始化测试成功' },
+    { t: 7 * 3600 + 2, k: 'info', m: '定位已确认' },
+    { t: 7 * 3600 + 3, k: 'warn', m: '车辆制动已缓解' },
+   ],
+   dep: 7 * 3600 + 20, dwellTotal: 40, avail: { mode: 'DTO', level: 'CBTC' },
+   psd: 'open', trainDoor: 'open', doorsDone: true, turnHold: false, startReady: false,
+   manualReady: false, stopErr: 0, stopWin: 'aligned', vEbi: 45 / 3.6, maDist: 100,
+   date: '2026/12/11', stationHold: false, skipNext: false,
+   ...over,
+  } as unknown as NonNullable<Parameters<typeof drawCascoGrey>[2]>;
+ }
+
+ it('is registered for line 15 with the FAM/ATO/ATPM/RM wording', () => {
+  expect(data.LINE_ID).toBe('15');
+  expect(data.LINE.ui.dmiStyle).toBe('cascoGrey');
+  expect(formatDrivingMode('DTO')).toBe('FAM');
+  expect(formatDrivingMode('AM')).toBe('ATO');
+  expect(formatDrivingMode('CM')).toBe('ATPM');
+  expect(formatDrivingMode('RM')).toBe('RM');
+ });
+
+ it('draws the Line 15 panel and pages the log through the hitbox', () => {
+  const run = mockCtx();
+  expect(() => drawCascoGrey(run.c, snap(), dmiData(), 7 * 3600 + 5)).not.toThrow();
+  const labels = run.texts.map(t => t.s);
+  for (const s of ['门控模式', '车门', '屏蔽门', '下一站', '终点站', '扣车', '跳停', '菜单', 'L15', '6编']) {
+   expect(labels, s).toContain(s);
+  }
+  // 顶栏模式用中文门控字样，时间与车号按实拍排版
+  expect(labels).toContain('自动');
+  expect(labels).toContain('T0150');
+  expect(labels).toContain('CBTC');
+  expect(labels).toContain('FAM');
+  expect(labels).toContain('15'); // 站停倒计时
+
+  // 日志行命中与翻页：4 条消息占两页，翻到底后循环回顶部
+  const d = dmiData();
+  expect(cascoGreyAlarmAt(d, 100, 478)?.m).toBe('紧急制动：车门未锁闭');
+  expect(cascoGreyAlarmAt(d, 430, 540)).toBeUndefined();
+  expect(cascoGreyAlarmAt(d, 100, 478)?.m).toBe('ATC初始化测试成功');
+  expect(cascoGreyAlarmAt(d, 430, 540)).toBeUndefined();
+  expect(cascoGreyAlarmAt(d, 100, 478)?.m).toBe('紧急制动：车门未锁闭');
+  expect(cascoGreyAlarmAt(d, 20, 478)).toBeUndefined(); // 框外
+ });
+});

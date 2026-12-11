@@ -6,6 +6,8 @@ const MODE_LABELS: Record<NonNullable<typeof LINE.ui.dmiStyle>, Record<string, s
   tealPanel: { DTO: 'ATO', AM: 'ATO' },
   // 10 号线实拍 Alstom DMI（用户 2026-12-11）：FAM 态显示 FAM，ATO 显示 ATO，ATPM 显示 CM
   alstomBlue: { DTO: 'FAM', AM: 'ATO', CM: 'CM', RM: 'RM' },
+  // 15 号线卡斯柯 DMI 实拍（2026-12-10）：降级链记为 FAM → ATO → ATPM → RM
+  cascoGrey: { DTO: 'FAM', AM: 'ATO', CM: 'ATPM', RM: 'RM' },
 };
 export function formatDrivingMode(mode: string): string {
   return MODE_LABELS[LINE.ui.dmiStyle ?? 'navyDial'][mode] ?? mode;

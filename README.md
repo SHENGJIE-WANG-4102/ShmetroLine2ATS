@@ -4,7 +4,7 @@
 
 A TypeScript/Vite simulation of the Line 2 OCC overview, station interlocking and train operation. The Simplified Chinese interface covers 31 stations from 蟠祥路·国家会计学院 to 浦东1号2号航站楼, with a browser version and a Tauri desktop application.
 
-Line 2 is the default and the only finished line. Line 14 (fully automatic UTO operation) and Line 11 (driver-operated ATO, Y-shaped branch) are also selectable but still in progress, and development builds add two fictional test lines. Pick one with `?line=14` / `?line=11` / `?line=test` / `?line=testbranch` in the browser or `ATS_LINE` / `--line` for Node scripts. Line-specific data lives in `src/data/lines/<line>/`; simulation and UI code are shared (D140).
+Line 2 is the default and the only finished line. Line 10 (Y-shaped, Alstom signalling), Line 14 (fully automatic UTO operation), Line 11 (driver-operated ATO, Y-shaped branch) and Line 15 (fully automatic Casco CBTC, no TBTC fallback) are also selectable but still in progress, and development builds add two fictional test lines. Pick one with `?line=10` / `?line=14` / `?line=11` / `?line=15` / `?line=test` / `?line=testbranch` in the browser or `ATS_LINE` / `--line` for Node scripts. Line-specific data lives in `src/data/lines/<line>/`; simulation and UI code are shared (D140).
 
 ## Run
 

@@ -75,14 +75,15 @@ export const LAYOUT: CoreLineData['LAYOUT'] = {
   ],
   // 陈太路停车场双线接在锦秋路北侧：下行入段、上行出段，按正常方向分工【假设】。
   sidings: [
-    { id: 'CTL1', name: '陈太路停车场上行出段线', station: 28, side: 'east', at: 185, length: 330,
+    { id: 'CTL1', name: '陈太路停车场上行出段线', station: 28, side: 'east', at: 260, length: 330,
       connect: 'UP', lane: 'outUP', turnback: false, lead: { depot: 'CTL', flow: 'out' } },
-    { id: 'CTL2', name: '陈太路停车场下行入段线', station: 28, side: 'east', at: 245, length: 330,
+    { id: 'CTL2', name: '陈太路停车场下行入段线', station: 28, side: 'east', at: 400, length: 330,
       connect: 'DN', lane: 'outDN', turnback: false, lead: { depot: 'CTL', flow: 'in' } },
   ],
   loops: [
-    // 桂林路：站北一条双端连通中间存车线，两端各八字接两正线。
-    { id: 'GLL', name: '桂林路中间存车线', station: 13, west: 140, east: 380 },
+    // 桂林路：站北一条双端连通中间存车线，两端各八字接两正线。岔尖在 140/480 m，
+    // 最近一端距站台端 35 m，道岔与站台区不重叠。
+    { id: 'GLL', name: '桂林路中间存车线', station: 13, west: 180, east: 440 },
     // 长风公园（18）、古浪路（24）：一岛一侧三线站，中间线兼作小交路折返，共享岛式站台的上行面。
     { id: 'CFG', name: '长风公园中间线', station: 18, west: -260, east: 260, platform: true, island: 'UP' },
     { id: 'GLU', name: '古浪路中间线', station: 24, west: -260, east: 260, platform: true, island: 'UP' },
@@ -93,7 +94,7 @@ export const LAYOUT: CoreLineData['LAYOUT'] = {
     { station: 10, offset: -230, kind: '/' }, // 华东理工大学站南单渡线
     { station: 15, offset: -230, kind: '/' }, // 姚虹路西侧单渡线（往吴中路）
     { station: 20, offset: -230, kind: '/' }, // 梅岭北路站南单渡线
-    { station: 28, offset: 115, kind: 'X' }, // 锦秋路站北交叉渡线（站台半长 72.5 m 外）
+    { station: 28, offset: 160, kind: 'X' }, // 锦秋路站北交叉渡线（站台半长 105 m 外，出入段线在其北侧）
     { station: 29, offset: -230, kind: '/' }, // 顾村公园站南单渡线
   ],
   depots: [
@@ -157,17 +158,27 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   // 用户决定：正线不过夜，夜间全部回元江路车辆段与陈太路停车场。
   overnightStabling: [],
   hotStandby: [
-    { station: 'JHL', track: 'storage', berth: 0, depot: 'YJL', incoming: 'DN', alternatives: [{ depot: 'CTL', incoming: 'UP' }] },
+    // 景洪路、长风公园、古浪路的中间线在本模型里是折返/存车两用股道（pairs/loops），
+    // 泊位登记在 turnbackBerths；桂林路是不带站台面的纯存车线，泊位在 storageBerths。
+    { station: 'JHL', track: 'turnback', berth: 0, depot: 'YJL', incoming: 'DN', alternatives: [{ depot: 'CTL', incoming: 'UP' }] },
     { station: 'GLL', track: 'storage', berth: 0, depot: 'YJL', incoming: 'DN', alternatives: [{ depot: 'CTL', incoming: 'UP' }] },
-    { station: 'CFG', track: 'storage', berth: 0, depot: 'CTL', incoming: 'UP', alternatives: [{ depot: 'YJL', incoming: 'DN' }] },
+    { station: 'CFG', track: 'turnback', berth: 0, depot: 'CTL', incoming: 'UP', alternatives: [{ depot: 'YJL', incoming: 'DN' }] },
     // 古浪路中间线高峰要让给双柏路—古浪路小交路折返：平峰驻、晚高峰前让出，晚高峰后再驻。
-    { station: 'GLU', track: 'storage', berth: 0, depot: 'CTL', incoming: 'UP', alternatives: [{ depot: 'YJL', incoming: 'DN' }],
+    { station: 'GLU', track: 'turnback', berth: 0, depot: 'CTL', incoming: 'UP', alternatives: [{ depot: 'YJL', incoming: 'DN' }],
       windows: { weekday: [
         { from: (9 * 60 + 30) * 60, need: (16 * 60 + 20) * 60, to: (16 * 60 + 25) * 60 },
         { from: 20 * 3600, need: 22 * 3600, to: 22 * 3600 },
       ] } },
-    { station: 'ZZG', track: 'turnback', berth: 1, optional: true, depot: 'YJL', incoming: 'UP', alternatives: [{ depot: 'CTL', incoming: 'DN' }] },
-    { station: 'GCP', track: 'turnback', berth: 1, optional: true, depot: 'CTL', incoming: 'DN', alternatives: [{ depot: 'YJL', incoming: 'UP' }] },
+    // 紫竹高新区只有两条折返线；早晚高峰两端折返要两条同时用，热备只落在平峰与晚平峰。
+    { station: 'ZZG', track: 'turnback', berth: 1, optional: true, depot: 'YJL', incoming: 'UP', alternatives: [{ depot: 'CTL', incoming: 'UP' }],
+      windows: { weekday: [
+        { from: (9 * 60 + 30) * 60, need: (16 * 60 + 20) * 60, to: (16 * 60 + 25) * 60 },
+        { from: 20 * 3600, need: 22 * 3600, to: 22 * 3600 },
+      ], weekend: [
+        // 双休日没有晚高峰，20:00 后折返仍按日间隔占用两条线，热备只驻日间平峰。
+        { from: (9 * 60 + 30) * 60, need: (16 * 60 + 20) * 60, to: (16 * 60 + 25) * 60 },
+      ] } },
+    { station: 'GCP', track: 'turnback', berth: 1, optional: true, depot: 'CTL', incoming: 'DN', alternatives: [{ depot: 'YJL', incoming: 'DN' }] },
   ],
   platformPassKmh: 45, platformStopKmh: Infinity,
   autoDoorOpenDelay: [0.5, 1.5], // 【假设】6A 自动门动作预算，同全自动线通用值

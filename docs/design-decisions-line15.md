@@ -43,21 +43,21 @@
 
 **推翻条件**：官方调整首末班/间隔，或实地记录显示核心段密度不同；改 `FIRST_LAST`、`HEADWAYS`、`PEAK_HEADWAYS` 与 `dayPeriods`，并重跑排图校验。
 
-**状态**：Phase 1 已落数据；Phase 2 跑 `validate-plan`/`firstlast` 校验。
+**状态**：Phase 2 已校验。工作日 409 趟 / 车队 39 / 0 issue，双休日 334 趟 / 车队 28 / 0 issue（`validate-plan`）；`firstlast` 两端 05:30/22:30 对齐，逐站偏差 ≤90 s，全程 66.6 min（DN）/ 66.0 min（UP）对官方 66 min。开行时段与首末班见 `tests/line15-timetable.test.ts`。
 
 ---
 
 ## L15-04 夜间回段与白天热备
 
-**现行决定**：正线不过夜，`overnightStabling: []`，夜间全部回元江路车辆段、陈太路停车场。白天热备：景洪路、桂林路、长风公园、古浪路各 1 列，紫竹高新区、顾村公园按需各 1 列（optional）。古浪路兼作小交路终点：工作日 09:30–16:20 驻、16:25 前让出，20:00 后再驻，避开早晚高峰折返。
+**现行决定**：正线不过夜，`overnightStabling: []`，夜间全部回元江路车辆段、陈太路停车场。白天热备：景洪路、桂林路、长风公园、古浪路各 1 列，紫竹高新区、顾村公园按需各 1 列（optional）。古浪路兼作小交路终点：工作日 09:30–16:20 驻、16:25 前让出，20:00–22:00 再驻，避开早晚高峰折返；双休日没有晚高峰，只驻 09:30–16:20。紫竹高新区只有两条折返线，早晚高峰两端折返要两条同时用，热备窗口与古浪路相同（工作日两段、双休日只日间平峰）。景洪路、长风公园、古浪路在本模型里是折返/存车两用股道（pairs/loops），热备泊位按 `track: 'turnback'` 登记；桂林路是不带站台面的纯存车线，按 `track: 'storage'`。顾村公园热备车由陈太路停车场出（DN 方向进），紫竹高新区由元江路车辆段出（UP 方向进）；各自备一个跨段车场作为替代。
 
 **依据**：用户决定（2026-12-11，任务单 §2.2）；库线位置见配线图（L15-05）。
 
 **公共文件**：无。
 
-**假设/推翻条件**：热备列数与窗口是【假设】；若现场热备位置/列数不同，改 `OPERATIONS.hotStandby` 与 GLU 的 `windows`。若古浪路高峰折返仍冲突，Phase 2 调整窗口或改在邻站存车线驻车。
+**假设/推翻条件**：热备列数与窗口是【假设】；若现场热备位置/列数不同，改 `OPERATIONS.hotStandby` 与各站的 `windows`。古浪路、紫竹高新的窗口只在折返线空档期驻车，若现场确有高峰热备（占折返线或正线存车），改窗口或改驻车位后重跑排图与清日仿真。
 
-**状态**：Phase 1 已落配置；Phase 2 排图精调。
+**状态**：Phase 2 已落窗口。两日型 0 issue；清日仿真两日型热备车都按窗口进出，未与折返冲突。
 
 ---
 
@@ -78,7 +78,7 @@
 
 **假设/推翻条件**：道岔偏移、存车线长度、折返停车点 150 m、单渡线开向 `/`、出入段作业方向均为【假设】。拿到站场图或现场作业资料后按站修改 `LAYOUT`。
 
-**状态**：Phase 1 已落数据。
+**状态**：Phase 2 按拓扑校验修正四处偏移【假设】：桂林路存车线 west 180 / east 440（站台半长 105 m，岔尖距站台端 35 m）、锦秋路交叉渡线 offset 160、陈太路两条出入段线 at 260 / 400，避免道岔落进站台区或出入段线压站台。站台配线未变。
 
 ---
 
@@ -104,11 +104,11 @@
 
 **现行决定**：新增 `src/ui/dmiCascoGrey.ts`，导出 `drawCascoGrey`/`cascoGreyAlarmAt`，画布 760×640；底色按用户确认取纯 LCD/IPS 黑底（高对比度保证白天可读）；表盘按 15 号线实拍画（无外圈实线环、5 km/h 一格、仅标 20–120、停站保留 0 刻度红标，超速/超速 EB 指针与表心变红并支持 1 Hz 闪烁）；复用 2 号线 CASCO 同款侧面车头、动态停准六边形（读 `d.stopWin`）、车门/屏蔽门与紧急制动红手掌；右侧车门带等高大三角翼，中右为下一站/终点站、扣车/跳停、可用最高级别、定位/通信、正面车头图标与轮径校准；左下为深底白框 3 行日志框（首行浅青选中条，其余白/红/黄字）配直角浅蓝翻页键（支持点击循环滚动历史日志），右上不可发车为上行箭头打叉，右下为直角浅蓝亮度/音量合键（中间竖分隔线）与菜单；底栏 L15/Txxxx/6编/Cxxx/日期/时间均分留白。
 
-**依据**：用户决定（2026-12-11，任务单 §2.4 + 实拍批注：纯 LCD 黑底、复用 2 号线同款车头/六边形/车门标志、站停倒计时、FAM 显示 `CBTC FAM`）+ 2026-12-10 DMI 两张实拍。`src/data/lines/line15/ui.ts` 暂用 `dmiStyle: 'navyDial'`，Phase 2 扩展联合类型后切 `cascoGrey`。
+**依据**：用户决定（2026-12-11，任务单 §2.4 + 实拍批注：纯 LCD 黑底、复用 2 号线同款车头/六边形/车门标志、站停倒计时、FAM 显示 `CBTC FAM`）+ 2026-12-10 DMI 两张实拍。Phase 2 已把 `src/data/lines/line15/ui.ts` 的 `dmiStyle` 切到 `cascoGrey`。
 
-**公共文件**：本阶段无；Phase 2 需改 `src/data/ui.ts` 的联合类型与 `src/ui/dmi.ts` 的样式分派。
+**公共文件**：`src/data/ui.ts`（`dmiStyle` 联合类型加 `cascoGrey`）、`src/ui/drivingMode.ts`（降级链 FAM/ATO/ATPM/RM 字样）、`src/ui/dmi.ts`（`STYLES` 注册 cascoGrey；点击带 `alarmAt` 的样式后立即重绘，翻页与选中行不必等下一帧）。
 
-**状态**：模块与冒烟测试已过；尚未接入界面。
+**状态**：Phase 2 接入完成。`tests/dmi.test.ts` 断言注册、模式字样、面板文字与日志翻页命中区，全过。
 
 ---
 
@@ -145,13 +145,14 @@
 
 ## L15-10 Phase 1 边界与 Phase 2 接线
 
-**现行决定**：本阶段只新增 15 号线完全独立文件，不改任何既有公共文件、不注册线路、不合并 main、不 push；`public/sounds/line15/` 保持未跟踪。Phase 2（10 号线合入 main 后）再：
-1. rebase 到最新 main；
-2. 在 `src/data/registry.ts`/`current.ts` 注册 `LINE_15`，在 `src/ui/dmi.ts` 增加 `cascoGrey` 样式并扩展 `LineUiData.dmiStyle`；
-3. 跑 `validate-plan`（weekday/weekend）、`firstlast`、两日 `fuzz-day`，按结果调排图与热备窗口。
+**现行决定**：Phase 1 只新增 15 号线完全独立文件，不改任何既有公共文件、不注册线路、不合并 main、不 push；`public/sounds/line15/` 保持未跟踪。Phase 2（10 号线合入 main 后）已完成：
+1. rebase 到最新 main（`346d3d4`）；
+2. `src/data/registry.ts` 注册 `LINE_15`；`src/data/ui.ts` 的 `LineUiData.dmiStyle` 加 `cascoGrey`，`src/ui/drivingMode.ts` 加 15 号线降级链字样，`src/ui/dmi.ts` 注册 `cascoGrey` 样式；
+3. 跑 `validate-plan`（weekday/weekend）、`firstlast`、两日清日仿真、3 例双日 `fuzz-day`，按结果调排图与热备窗口；
+4. 排图入口平衡的公共修复记为 D283（`src/sim/timetable.ts`）。
 
 **依据**：用户决定（2026-12-11，任务单 §0）；与 10 号线并行的零冲突要求。
 
-**公共文件**：本阶段无；Phase 2 的公共改动在下一阶段另记。
+**公共文件**：`src/data/registry.ts`、`src/data/ui.ts`、`src/ui/dmi.ts`、`src/ui/drivingMode.ts`、`src/sim/timetable.ts`（D283）。其余线路数据与专属 DMI 未动。
 
-**状态**：Phase 1 完成；Phase 2 待 10 号线合入。
+**状态**：Phase 2 完成。单测（15 号线三个文件 + `dmi.test.ts` 的 cascoGrey 组）、跨线回归（test-line、fuzz-roots、10/11/14 号线）与两日型排图校验见提交说明。

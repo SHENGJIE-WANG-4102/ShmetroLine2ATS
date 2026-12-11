@@ -18,6 +18,7 @@ import { formatDrivingMode } from './drivingMode';
 import { drawStatusGrid, statusGridAlarmAt } from './dmiStatusGrid';
 import { drawTeal, tealAlarmAt } from './dmiTeal';
 import { drawAlstomBlue, alstomAlarmAt } from './dmiAlstomBlue';
+import { drawCascoGrey, cascoGreyAlarmAt } from './dmiCascoGrey';
 import { startCue, departureCue, atoLampState } from './departCue';
 
 const STYLES = {
@@ -25,6 +26,7 @@ const STYLES = {
   statusGrid: { brand: '', draw: drawStatusGrid, alarmAt: statusGridAlarmAt },
   tealPanel: { brand: '', draw: drawTeal, alarmAt: tealAlarmAt },
   alstomBlue: { brand: 'ALSTOM', draw: drawAlstomBlue, alarmAt: alstomAlarmAt },
+  cascoGrey: { brand: 'CASCO', draw: drawCascoGrey, alarmAt: cascoGreyAlarmAt },
 } as const;
 const STYLE = STYLES[LINE.ui.dmiStyle ?? 'navyDial'];
 
@@ -152,6 +154,8 @@ export class Dmi {
     if (STYLE.alarmAt) {
       const alarm = this.last?.d && STYLE.alarmAt(this.last.d, x, y);
       if (alarm) this.onAck(alarm.m, alarm.t);
+      // 仅带 alarmAt 的样式也要在点击后立即重绘：翻页键与选中的日志行不能等到下一帧
+      if (this.last) this.draw(this.last.t, this.last.d, this.last.now);
       return;
     }
     const inside = (b: { x: number; y: number; w: number; h: number }) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
