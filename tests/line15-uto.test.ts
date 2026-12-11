@@ -86,12 +86,17 @@ describe('15号线全自动运行', () => {
     expect(sim.integrity.violations).toEqual([]);
   });
 
-  it('随车人员接管按步骤顺序执行，处置完按原步骤回 FAM', () => {
+  it('随车人员接管按步骤顺序执行，处置完按原步骤回 FAM', async () => {
     const tr = fixture(), before = tr.dwellUntil;
+    const { computeDmi } = await import('../src/sim/dmi');
+    const beforeDep = computeDmi(sim, tr.id)!.dep;
     expect(sim.command({ c: 'manual', train: tr.id, mode: 'CM' }).ok).toBe(true);
+    expect(computeDmi(sim, tr.id)?.dep).toBe(beforeDep);
+    expect(computeDmi(sim, tr.id)?.departureBoard?.at).toBe(beforeDep);
     expect(sim.command({ c: 'utoStep', train: tr.id, action: 'key' }).ok).toBe(false);
     for (const action of ['report', 'key', 'famOff', 'brake', 'confirm'] as UtoAction[]) {
       expect(sim.command({ c: 'utoStep', train: tr.id, action }).ok).toBe(true);
+      expect(computeDmi(sim, tr.id)?.dep).toBe(beforeDep);
       expect(tr.mode).toBe('DTO'); sim.t = tr.uto!.until;
     }
     uto.utoTrainTick(sim, tr);

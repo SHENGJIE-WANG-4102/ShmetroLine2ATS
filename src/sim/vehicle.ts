@@ -20,7 +20,7 @@
 import type { Sim } from './engine';
 import type { Train, VehicleFault } from './model';
 import { openCall } from './radio';
-import { trainLabel, cmdWithdraw } from './ats';
+import { trainLabel, cmdWithdraw, setDepartureReadyAt } from './ats';
 import { entryStation } from './timetable';
 import { injectFault } from './faults';
 import { STATIONS, LINE_INFO } from '../data/current';
@@ -95,7 +95,7 @@ export function doorCloseHold(sim: Sim, tr: Train): boolean {
     f.until = sim.t + DOOR_ISOLATE;
     sim.log('B', '列车', `列车 ${trainLabel(tr)} 在${stationHere(tr)}第${f.car}车${f.door}号门无法关闭，司机处置中`, { key: `vd-${tr.id}`, train: tr.id });
   }
-  tr.dwellUntil = Math.max(tr.dwellUntil, sim.t + 1);
+  setDepartureReadyAt(tr, Math.max(tr.dwellUntil, sim.t + 1));
   return true;
 }
 

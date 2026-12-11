@@ -3,7 +3,7 @@ import type { Sim } from './engine';
 import type { Train, StopTask, UtoAction, UtoControlState } from './model';
 import { LINE, OPERATIONS, unattended } from '../data/current';
 import { cbtcAvailable, setMode, releaseForRestrictedManual, dtoAllowed, setManual } from './onboard';
-import { platformSide } from './ats';
+import { platformSide, setDepartureReadyAt } from './ats';
 import { stopError } from './movement';
 import { DOOR_CLOSE_S } from './calibration';
 import { PERF } from './dynamics';
@@ -33,7 +33,7 @@ export function requestUtoControl(sim: Sim, tr: Train, mode: 'CM'|'RM'|'AM'|'AUT
   tr.uto = {target:mode==='AUTO'?'DTO':mode, computer, stage:'doors', until:sim.t, closeAt:tr.dwellUntil-DOOR_CLOSE_S, detail:'等待车门关闭并锁紧',
     ...(mode==='AUTO'?{}:tr.uto?.retreat?{retreat:true}:{}),
     ...(tr.uto?.resetSuccess===false?{resetSuccess:false}:{})};
-  if(tr.phase==='dwell'){const work=utoActions(mode==='AUTO'?'DTO':mode).reduce((sum,_,i)=>sum+(OPERATIONS.uto!.takeoverStepS[i]??1),0);tr.dwellUntil=Math.max(tr.dwellUntil,sim.t)+work;tr.depReadyAt=Math.max(tr.depReadyAt,sim.t)+work;}
+  if(tr.phase==='dwell'){const work=utoActions(mode==='AUTO'?'DTO':mode).reduce((sum,_,i)=>sum+(OPERATIONS.uto!.takeoverStepS[i]??1),0);setDepartureReadyAt(tr,Math.max(tr.dwellUntil,sim.t)+work);tr.depReadyAt=Math.max(tr.depReadyAt,sim.t)+work;}
   tr.notch=-7;
   return {ok:true,msg:'先关门并锁紧，再按 OCC 报告、钥匙、模式开关、制动手柄、模式确认顺序操作'};
 }
@@ -47,7 +47,7 @@ export function utoStep(sim:Sim,tr:Train,action:UtoAction) {
   if (action==='famOn'&&(!cbtcAvailable(sim,tr)||tr.dtoInhibit)) return {ok:false,msg:'CBTC 或全自动功能未恢复'};
   const list=utoActions(u.target),index=list.indexOf(action);
   u.stage=action; u.until=sim.t+(rule.takeoverStepS[index]??rule.takeoverStepS.at(-1)??1);u.detail=LABELS[action];
-  tr.dwellUntil=Math.max(tr.dwellUntil,u.until);tr.depReadyAt=Math.max(tr.depReadyAt,u.until);
+  setDepartureReadyAt(tr,Math.max(tr.dwellUntil,u.until));tr.depReadyAt=Math.max(tr.depReadyAt,u.until);
   sim.log('I','列车',`${tr.vehicle} ${crewLabel()}：${u.detail}`,{train:tr.id});
   return {ok:true,msg:u.detail};
 }
