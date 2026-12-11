@@ -4,7 +4,7 @@
 import type { Sim } from './engine';
 import { STANDBY_CALL, type Task, type Train, type StopTask, type ReverseTask } from './model';
 import type { TrackPoint, RouteStep, WaitingStage } from './topology';
-import { berthFits, chainAhead, pointAhead, reversedBerthPoint, downstreamTerminal, safeWaitingPoint, turnbackLeadBerth, topologyResourceLinks, sharedTransferLink, turnbackBerthsForConsist, occupiedTurnbackBerth, stablingBerth } from './topology';
+import { berthFits, chainAhead, lineEnd, pointAhead, reversedBerthPoint, downstreamTerminal, safeWaitingPoint, turnbackLeadBerth, topologyResourceLinks, sharedTransferLink, turnbackBerthsForConsist, occupiedTurnbackBerth, stablingBerth } from './topology';
 import { approachLocked, committedTo, committedTrain } from './interlocking';
 import { canStopBeforeSignal } from './protection';
 import { SIGNAL_MARGIN } from './protection';
@@ -208,7 +208,8 @@ function refreshTransits(sim: Sim) {
     // separate departure; its next allocation no longer owns the old exit.
     const platform = goal.kind === 'platform' && !resources.has(goal.link) && independent
       && tr.dir === goal.dir && tr.body.every(b => b.link === goal.link);
-    const clear = transit.visited && safeWaitingPoint(sim.topo, point, tr.len, { protectedLinks: resources });
+    const clear = (transit.visited || !tr.body.some(b => option.sections.has(sim.topo.links[b.link].section)))
+      && safeWaitingPoint(sim.topo, point, tr.len, { protectedLinks: resources });
     if (parked || platform || clear || tr.phase === 'stabled' && independent) sim.resourceTransit.delete(id);
   }
 }
@@ -238,12 +239,16 @@ function platformTurnAfter(sim: Sim, tasks: Task[], index: number, berth: number
 
 /** The same physical platform remains a resource through its cab change
  * and origin stop, even though its two directional berths are different. */
-function optionResourceLinks(sim: Sim, option: ResourceOption, tasks: Task[]): Set<number> {
+function optionResourceLinks(sim: Sim, option: ResourceOption, tasks: Task[], tr?: Train): Set<number> {
   const links = new Set(resourceLinks(sim));
   for (const c of option.choices) {
     const task = tasks[c.index], berth = sim.topo.berths[c.berth];
     const turn = task.k === 'stop' && platformTurnAfter(sim,tasks,c.index,c.berth,option.choices);
-    if (task.k === 'stop' && turn
+    // A wrong-direction stop at a line-end dead-end platform (or on a relieved train about to
+    // reverse out) cannot continue past the buffer stop, so it must be gated before the crossover.
+    const deadEndWrongDir = berth.kind === 'platform' && berth.dir !== sim.topo.links[berth.link].normalDir
+      && (lineEnd(berth.station, sim.topo.stations.length) || !!tr?.relievedBy);
+    if (task.k === 'stop' && (turn || deadEndWrongDir)
       || task.k === 'reverse' && (berth.kind === 'platform' || berth.kind === 'shunt') || task.k === 'stable') links.add(berth.link);
   }
   return links;
@@ -263,7 +268,14 @@ function safeApproach(sim: Sim, phase: ResourcePhase, index: number, length: num
 /** Rule 2: finish building at the first whole-body safe exit, before
  * considering any later stop or resource in the circulation. */
 function clipSafeExit(sim: Sim, option: ResourceOption, resources: Set<number>, length: number, tr?: Train): boolean {
-  let visited = !!tr && !!sim.resourceTransit.get(tr.id)?.visited, clear = 0;
+  const transit = tr ? sim.resourceTransit.get(tr.id) : undefined;
+  let visited = !!transit?.visited, clear = 0;
+  // If a consist already entered a resource throat (transit.entered) and its task was then
+  // changed away from that resource before reaching it (e.g. withdraw-turnback on a switch),
+  // it is exiting the abandoned throat onto ordinary main line — clip as soon as it clears the
+  // throat rather than chaining across miles of main line into a distant later resource.
+  const abandonedThroat = !!transit?.entered && !transit.visited && !option.phases.some(p => p.path.some(s =>
+    transit.option.resourceLinks?.has(s.link) && transit.option.sections.has(sim.topo.links[s.link].section)));
   if (visited && tr) for (const b of tr.body) {
     const dir = tr.hist.find(h => h.link === b.link)?.dir ?? tr.dir;
     if (!safeRunningLink(sim, b.link, dir, resources)) break;
@@ -274,7 +286,8 @@ function clipSafeExit(sim: Sim, option: ResourceOption, resources: Set<number>, 
     for (let i = 0; i < phase.path.length; i++) {
       const step = phase.path[i], dir = step.to >= step.from ? 1 : -1;
       if (resources.has(step.link)) visited = true;
-      if (!safeRunningLink(sim, step.link, dir, resources)) { clear = 0; continue; }
+      if (abandonedThroat && !transit!.option.sections.has(sim.topo.links[step.link].section)) visited = true;
+      if (!safeRunningLink(sim, step.link, dir, resources) || abandonedThroat && transit!.option.sections.has(sim.topo.links[step.link].section)) { clear = 0; continue; }
       if (!visited) continue;
       const distance = Math.abs(step.to - step.from), needed = length + SIGNAL_MARGIN - clear;
       if (distance >= needed) {
@@ -297,7 +310,7 @@ function clipSafeExit(sim: Sim, option: ResourceOption, resources: Set<number>, 
 /** Rules 1/2: restrict the first approach to its last safe signal. Later
  * phases are the exit promised with admission, never the upstream main line. */
 function scopeOption(sim: Sim, option: ResourceOption, tasks: Task[], first: number, length: number, tr?: Train): boolean {
-  const resources = optionResourceLinks(sim, option, tasks);
+  const resources = optionResourceLinks(sim, option, tasks, tr);
   const transit = tr ? sim.resourceTransit.get(tr.id) : undefined;
   if (transit?.entered) for (const link of transit.option.resourceLinks ?? []) resources.add(link);
   // A platform being vacated by a cab change remains part of this same
@@ -442,7 +455,7 @@ function optionsFor(sim: Sim, tasks: Task[], start: TrackPoint, length: number, 
       // scopeOption builds sections once from the final clipped geometry.
       const next: ResourceOption = { phases: [...option.phases, phase], sections: new Set(),
         choices: [...option.choices, { index, berth: goal }] };
-      const resources = optionResourceLinks(sim, next, tasks);
+      const resources = optionResourceLinks(sim, next, tasks, tr);
       for (const link of held) resources.add(link);
       if (clipSafeExit(sim, next, resources, length, tr)) { out.push(next); continue; }
       const berth = sim.topo.berths[goal];
@@ -483,6 +496,9 @@ function optionsFor(sim: Sim, tasks: Task[], start: TrackPoint, length: number, 
         && sim.topo.links[point.link].platform === berth.platform
         && safeWaitingPoint(sim.topo, { link: berth.link, off: berth.offset, dir: berth.dir, incoming: path }, length,
           stageBeyondPlatform(sim, tasks, index + 1, { link: berth.link, off: berth.offset, dir: berth.dir }, berth.platform))) {
+        out.push(next);
+      } else if (task.k === 'stop' && (berth.kind === 'siding' || berth.kind === 'tail')
+        && safeWaitingPoint(sim.topo, { link: berth.link, off: berth.offset, dir: berth.dir, incoming: path }, length)) {
         out.push(next);
       } else if (task.k === 'stop' && (unsafeBerth(sim, goal) || held.has(berth.link)
         || resources.has(berth.link)) && tasks[index + 1]) {
@@ -695,9 +711,10 @@ function makeRequest(sim: Sim, id: number, tasks: Task[], point: TrackPoint, len
   });
   for (const option of options) {
     option.readyAt = sim.t;
-    // The separate platform departure uses the existing ARS stage window;
-    // waiting for its timetable must not reserve the whole ordinary exit.
-    if (tr && turnPlatform && safeHere) option.readyAt = Math.max(option.readyAt, arsReadyAt(tr));
+    // The separate platform or siding-standby departure uses the existing ARS stage window;
+    // waiting for its timetable/dwell must not reserve the main line for hours.
+    const sidingDwell = tr && tr.phase === 'dwell' && sim.topo.links[tr.link].platform < 0;
+    if (tr && (turnPlatform || sidingDwell) && safeHere) option.readyAt = Math.max(option.readyAt, arsReadyAt(tr));
     const planned = optionOrigin(sim, option, tasks);
     // A safe-platform arrival may retain its source-trip origin for order,
     // while the origin stop itself belongs to the separate departure stage.
@@ -1406,8 +1423,13 @@ export function resourceAdmissionBlocked(sim: Sim, train: Train, rid: number): b
 function admissionBlocked(sim: Sim, result: ResourceAllocation, train: Train, rid: number): boolean {
   const decision = result.decisions.get(train.id);
   const request = approaches.get(sim)?.get(train.id) ?? decision?.request;
-  if (!request?.options.some(o => routeNeedsResourceProtection(sim, rid, o))) return false;
-  return !decision?.admitted || !decision.option.phases[0]?.routes.includes(rid);
+  if (!request) return false;
+  if (!decision?.admitted) return request.options.some(o => routeNeedsResourceProtection(sim, rid, o));
+  // Once an option is admitted, ordinary running before its own protected movement (e.g. straight
+  // main-line approach passing an earlier signal where an unchosen alternative option would enter
+  // a siding or a different depot throat) must not be blocked by the unchosen option.
+  if (!routeNeedsResourceProtection(sim, rid, decision.option)) return false;
+  return !decision.option.phases[0]?.routes.includes(rid);
 }
 
 /** Rules 2/3/4: an open shared automatic route does not grant every following

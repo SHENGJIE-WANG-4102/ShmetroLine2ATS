@@ -102,28 +102,33 @@ export const STATION_EN: Record<string, string> = {
 
 /** 配线以 reference/上海轨道交通全网配线V2025.26.2.pdf 逐站核对（2026-12-11）。
  * 方向口径：side 'west' 是下行后方（里程小的一端），'east' 是下行前方。
- * - tails：虹桥火车站站西两正线延长到车挡，站西一组 X；基隆路站东两正线延长到车挡，
+ * - tails：虹桥火车站站西两正线延长到车挡（不折返）；基隆路站东两正线延长到车挡，
  *   站东一组 X。
- * - pairs：江湾体育场站北两条平行中间折返线（双Y 接入）。
+ * - pairs：虹桥火车站站西两条平行中间折返线（双Y 接入）；江湾体育场站北两条平行中间折返线（双Y 接入）。
  * - loops：龙溪路两正线间一条双端中间存车线（支线汇入站）；宋园路、一大会址·新天地、
  *   四川北路各一条双端中间存车线；新江湾城双岛夹一条单端中间折返线。
  * - sidings：吴中路定修段两条出入段线接支线紫藤路—龙柏新村间两正线；港城路停车场
  *   两条出入段线接高桥西站东 X 以东两正线。
- * - crossovers：航中路站东 X（站前折返）；龙溪路站内（支线汇入咽喉）；宋园路、一大会址·
- *   新天地、四川北路中间线两端各双Y（由 loop 生成）；虹桥火车站站西 X；基隆路站东 X；
- *   高桥西站东 X。
+ * - crossovers：航中路站东 X（站前折返）；虹桥火车站站东单渡线；龙溪路站内（支线汇入咽喉）；
+ *   宋园路、一大会址·新天地、四川北路中间线两端各双Y（由 loop 生成）；基隆路站东 X；高桥西站东 X。
  * 长度与偏移是【假设】，图不按比例；接法、哪侧、先后次序按原图。
  */
 const NORMAL_TURNBACK_DISTANCE_M = 147;
 const tails: TailDef[] = [
-  // 虹桥火车站：站西两正线延长到车挡，车挡间一组 X；另有 2 条中间线（sidings）。
-  { station: 3, side: 'west', length: 196, scissors: true, scissorsSpacing: 0, turnbackDistance: NORMAL_TURNBACK_DISTANCE_M },
+  // 虹桥火车站（配线图 H1_hq_tails）：站西两正线直通车挡（无交叉渡线），两正线之间为双Y菱形交叉
+  // 接两条平行中间折返线（pairs HQT，同 2 号线蟠祥路）；站东另有一条单渡线。
+  { station: 3, side: 'west', length: 420, scissors: false, turnback: false },
   // 基隆路：站东两正线延长到车挡，车挡间一组 X；高架尽头站。折返停在车挡前约 10 m：
   // 配线图不按比例，200 m 尾轨扣掉岔区后只剩约 155 m 可停，147 m 的停点会让 140 m
   // 车尾压在岔区上（排图判为不能长候）。
   { station: 36, side: 'east', length: 200, scissors: true, scissorsSpacing: 0, turnbackDistance: 190 },
 ];
 const pairs: PairDef[] = [
+  // 虹桥火车站：站西双Y菱形交叉接两条平行中间折返线（配线图 H1_hq_tails）。
+  { id: 'HQT', station: 3, side: 'west', at: -205, stubs: [
+    { id: 'HQT1', name: '虹桥火车站1道折返线', length: 380, turnbackDistance: NORMAL_TURNBACK_DISTANCE_M },
+    { id: 'HQT2', name: '虹桥火车站2道折返线', length: 380, turnbackDistance: NORMAL_TURNBACK_DISTANCE_M },
+  ] },
   // 江湾体育场：站北（数据 east，往基隆路端）两条平行中间折返线，北端车挡、南端双Y互交，
   // 任一正线可进任一条；用户观察：晚高峰部分下行车在此终到清客后空放回港城路停车场。
   { id: 'JWTC', station: 27, side: 'east', at: 260, stubs: [
@@ -132,9 +137,6 @@ const pairs: PairDef[] = [
   ] },
 ];
 const sidings: SidingDef[] = [
-  // 虹桥火车站站西两条中间线：各 S 接对侧正线、尾端车挡，可站后折返/存车。
-  { id: 'HQTM1', name: '虹桥火车站1道中间线', station: 3, side: 'west', at: -200, length: 201, connect: 'UP', lane: 'outUP', turnback: true },
-  { id: 'HQTM2', name: '虹桥火车站2道中间线', station: 3, side: 'west', at: -200, length: 201, connect: 'DN', lane: 'outDN', turnback: true },
   // 吴中路定修段：接在支线紫藤路—龙柏新村之间两正线（龙柏新村站南端），两条出入段线在站南
   // 交叉后进段；两条线都按双向使用（图上不标作业方向）。容量 40(6A)，库内 7 股。
   { id: 'WZL1', name: '吴中路定修段出入段线1', station: 2, side: 'west', at: -420, length: 380, connect: 'UP', lane: 'outUP', turnback: false, lead: { depot: 'WZL', entryDir: 'UP' } },
@@ -158,9 +160,8 @@ const loops: LoopDef[] = [
 ];
 const crossovers: CrossoverDef[] = [
   { station: 0, offset: 271, kind: 'X' },   // 航中路站东交叉渡线（站前折返；站西两正线直接车挡）
-  // 【较不确定】虹桥1号—上海动物园之间两正线图面交叉（x≈3296）；图上一条正线在交点断 8 pt、
-  // 无转辙机符号，按菱形交叉建，不作渡线使用——若实为渡线，需补一条 X。
-  { station: 6, offset: -984, kind: 'X' },
+  { station: 3, offset: 215, kind: '\\' },  // 虹桥火车站站东单渡线（配线图 H2_hq_east）
+  // 虹桥1号—上海动物园间两正线为上下层立体交叉换位（配线图 X_shanghai_zoo），无渡线。
   { station: 32, offset: 190, kind: '\\' }, // 双江路站东单渡线
   { station: 33, offset: 190, kind: 'X' },  // 高桥西站东（停车场出入段线接轨处）
   { station: 36, offset: 220, kind: 'X' },  // 基隆路站东（两尾轨之间）
@@ -230,13 +231,15 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   lastBigWestboundArrival: H(23, 42),
   peakCoreHeadway: 150, // 官方核心段早高峰平均 2 分 30 秒
   minTurnback: { HQT: 150, HZL: 180, JLL: 150, LXL: 240, XJWC: 150, JWTC: 150 }, // 【假设】UTO 全自动折返最小 150 s（站后/中间线），航中路站前 180 s
-  originStandS: 180, // 【假设】始发站平峰在站台候车，不算长候班
-  longWaitPlatformStations: ['XJWC'], // 新江湾城折返线是站台面，终到换端车在站台候发；航中路站台候发受行车间隔约束，过长候班回吴中路
+  originStandS: 240, // 【假设】始发站平峰在站台候车，不算长候班；航中路支线 9–10 分间隔，换端后在站台候 6–7 分钟是常态
+  longWaitPlatformStations: ['XJWC'], // 新江湾城折返线是站台面，终到换端车在站台候发；航中路站前折返的单岛两面要留给前后两列车，过长候班不行
   platformTurnClear: {},
   // 回段：吴中路接支线（入口龙柏新村），港城路接主线东段（入口高桥西）。
   depotReturns: [
     { depot: 'WZL', dir: 'DN', station: 'LBXC' },
-    { depot: 'WZL', dir: 'UP', station: 'LBXC' },
+    // 上行回吴中路的车在龙柏新村截短会砍掉紫藤路—航中路的西行服务：截短只在航中路
+    // 到达间隔仍不超过原图与官方间隔（18 号线同款 service 规则，见 2 号线淞虹路）。
+    { depot: 'WZL', dir: 'UP', station: 'LBXC', service: { terminal: 'HZL', intervalMultiplier: 1, withinOfficial: true } },
     { depot: 'GCL', dir: 'DN', station: 'GQX' },
     { depot: 'GCL', dir: 'UP', station: 'GQX' },
   ],
@@ -244,24 +247,26 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   overnightStabling: [],
   // 用户决定（2026-12-11）：必配 6 处各 1 列。新江湾城只有 1 条中间折返线，工作日高峰让给
   // 小交路折返，平峰驻位（峰后补回）；其余 5 处全天白天驻位。航中路站前折返无尾轨，不放终点热备。
+  // 双休日吴中路库存白天会被服务车抽空（17:20 到 0），这 5 处同时接受港城路出段、上行进入的
+  // 备车（中间存车线两端都接正线；折返线双Y 也是两头通）。
   hotStandby: [
     // 龙溪路中间存车线在支线汇入道岔以西，支线车（吴中路出段）进不去，只能从主线东侧
     // 上行进入（港城路停车场出段）【假设，按配线图接法】。工作日早高峰港城路全部出库
     // （约 07:25/07:54 库存为 0），热备车要等首轮回段（08:27 起）才能出段，09:00 到位。
     { station: 'LXL', track: 'storage', berth: 0, depot: 'GCL', incoming: 'UP', windows: {
       weekday: [{ from: H(9, 45), need: H(10, 30), to: H(22) }], weekend: [{ from: H(6), need: H(8), to: H(22) }] } },
-    { station: 'SYL', track: 'storage', berth: 0, depot: 'WZL', incoming: 'DN', windows: {
+    { station: 'SYL', track: 'storage', berth: 0, depot: 'WZL', incoming: 'DN', alternatives: [{ depot: 'GCL', incoming: 'UP' }], windows: {
       weekday: [{ from: H(6), need: H(7), to: H(22) }], weekend: [{ from: H(6), need: H(8), to: H(22) }] } },
-    { station: 'XTD', track: 'storage', berth: 0, depot: 'WZL', incoming: 'DN', windows: {
+    { station: 'XTD', track: 'storage', berth: 0, depot: 'WZL', incoming: 'DN', alternatives: [{ depot: 'GCL', incoming: 'UP' }], windows: {
       weekday: [{ from: H(6), need: H(7), to: H(22) }], weekend: [{ from: H(6), need: H(8), to: H(22) }] } },
-    { station: 'SCBL', track: 'storage', berth: 0, depot: 'WZL', incoming: 'DN', windows: {
+    { station: 'SCBL', track: 'storage', berth: 0, depot: 'WZL', incoming: 'DN', alternatives: [{ depot: 'GCL', incoming: 'UP' }], windows: {
       weekday: [{ from: H(6), need: H(7), to: H(22) }], weekend: [{ from: H(6), need: H(8), to: H(22) }] } },
     // 江湾体育场两条中间折返线北端车挡，只能从西侧下行进入、原地换端上行出清，
     // 由吴中路出段沿下行开来【假设】。
     { station: 'JWTC', track: 'turnback', berth: 0, depot: 'WZL', incoming: 'DN', windows: {
       weekday: [{ from: H(6), need: H(7), to: H(22) }], weekend: [{ from: H(6), need: H(8), to: H(22) }] } },
     // 新江湾城中间折返线西端车挡、东端双Y；由吴中路出段下行进入，换端后上行回段。
-    { station: 'XJWC', track: 'turnback', berth: 0, depot: 'WZL', incoming: 'DN', windows: {
+    { station: 'XJWC', track: 'turnback', berth: 0, depot: 'WZL', incoming: 'DN', alternatives: [{ depot: 'GCL', incoming: 'UP' }], windows: {
       // 高峰让给小交路折返，平峰驻位
       weekday: [{ from: H(9, 30), need: H(11), to: H(16, 30) }, { from: H(20), need: H(21), to: H(22, 30) }],
       // 双休日 07:00–22:30 新江湾城只有一条折返线、全程给小交路折返，热备只能在开门前驻位

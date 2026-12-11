@@ -858,7 +858,9 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
   // the same yard afterwards. They are fitted last, into the slots, leads,
   // tracks and stock the day's service leaves; one that cannot run is reported.
   for (const place of hotStandbyPlaces(topo)) if (place.depot && place.incoming) for (const window of standbyWindows(ctx.dayType, place)) {
+    if (dutyDebugOn()) setTrace(new Map());
     const reason = mv.stationedStandby(place, window);
+    if (dutyDebugOn()) dutyDebug.push(`standby ${STATIONS[place.station].id} ${fmt(window.from)}→${fmt(window.to)} ${reason ?? 'ok'}: ${[...(getTrace() ?? [])].map(([k, n]) => k + '=' + n).join(' ')}`);
     if (reason) issues.push({ severity: place.optional ? 'warn' : 'error', code: 'UNASSIGNED', t: window.from,
       text: `${STATIONS[place.station].name}热备无可行${reason}时隙，未开行该热备运用` });
   }

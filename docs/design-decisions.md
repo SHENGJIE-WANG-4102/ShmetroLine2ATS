@@ -3,7 +3,7 @@
 论文未直接规定的取舍。每条写明：问题、决定、理由、依据（论文 / 【假设】）。
 优先级：安全不变量 > 论文（docs/signalling-model.md §0）> 通用 CBTC 实践 > 早期需求。
 
-本文件是索引；条目正文按主题分在 `docs/decisions/` 下。线路自己的决定另见 [11号线](design-decisions-line11.md)、[14号线](design-decisions-line14.md)。
+本文件是索引；条目正文按主题分在 `docs/decisions/` 下。线路自己的决定另见 [10号线](design-decisions-line10.md)、[11号线](design-decisions-line11.md)、[14号线](design-decisions-line14.md)。
 
 ## 写新条目
 
@@ -13,10 +13,10 @@
 
 ## 主题
 
-- [线路、信号与联锁](decisions/track-signalling.md)（19 条）：配线、进路、ARS、授权、联锁和信号故障的处理。
-- [调度、故障与救援](decisions/operations.md)（26 条）：自动调度、故障注入与恢复、救援、清客。
-- [运行图、运行时分与停站](decisions/timetable.md)（56 条）：运行图结构、首末班、高德对照、区间时分、停站、各线排图交路。
-- [车底运用、出入段与存车](decisions/rolling-stock.md)（42 条）：车底接续、出入段、存车与过夜、备车、加开、资源仲裁。
+- [线路、信号与联锁](decisions/track-signalling.md)（20 条）：配线、进路、ARS、授权、联锁和信号故障的处理。
+- [调度、故障与救援](decisions/operations.md)（27 条）：自动调度、故障注入与恢复、救援、清客。
+- [运行图、运行时分与停站](decisions/timetable.md)（57 条）：运行图结构、首末班、高德对照、区间时分、停站、各线排图交路。
+- [车底运用、出入段与存车](decisions/rolling-stock.md)（44 条）：车底接续、出入段、存车与过夜、备车、加开、资源仲裁。
 - [车载、驾驶与车辆](decisions/onboard.md)（27 条）：驾驶模式、ATO、人工驾驶、车辆性能与故障、DMI 以外的车载行为。
 - [界面、报站与声音](decisions/ui-audio.md)（32 条）：ATS 画面、DMI、PIS、对标近景、报站和音效、实地录音素材。
 - [多线路、性能、测试与审计](decisions/platform.md)（16 条）：多线路接口、性能、测试与压测口径、审计整理。
@@ -315,3 +315,8 @@
 | D275 | [运行中改终点：通用调度命令（2026-12-09，用户决定随机调整口径）](decisions/operations.md) | 调度 | 通用 `changeTerminus`，进 inputLog/回放；020788 不进固定图 |
 | D276 | [调度员取消未进入的人工进路：无岔区段已停稳的既有占车不再阻止取消（2026-12-10）](decisions/track-signalling.md) | 信号 | 部分取代 D3 的占用保持口径；种子 103 LIVENESS 修复 |
 | D277 | [消除 timetable 两处过夜配置运行期 throw，改为排图报警并降级（2026-12-10）](decisions/platform.md) | 平台 | 清掉 D207 白名单残留；跨日重排不再因过夜配置抛崩 worker |
+| D278 | [定点班车按日型、跨线末端回段与 Y 形首末班列（2026-12-11）](decisions/timetable.md) | 运行图 | 10 号线两日型 0 issue；`lastPassenger`/`lastService` 分治，2 号线工作日 696 趟/0 issue、高德 9 格不变；11/14 号线哈希不变 |
+| D279 | [起班库存按当日图闭合、热备取物理库存、车场单向出段线（2026-12-11）](decisions/rolling-stock.md) | 车底 | 10 号线双休日库存 [31,35] 自闭合（含总车数守恒守卫）；GCL 出段咽喉冲突清零；11/14 号线哈希不变 |
+| D280 | [存车线驻站热备车的进出线与驻位停站（2026-12-11）](decisions/rolling-stock.md) | 车底 | 存车线热备车经调车换端点进出线、驻位不占站台 |
+| D281 | [短区间施工封锁的区段兜底：不留零区段（2026-12-11）](decisions/operations.md) | 调度 | 四平路区间封锁有区段，销点不再崩 worker |
+| D282 | [反向进路冲标自锁与资源仲裁四处边界修复（2026-12-11）](decisions/track-signalling.md) | 信号 | 本车 `directionEsp` 退行；多选路直通放行；存车线热备驻位控窗；反向站台单任务保护；弃置咽喉退出截断 |

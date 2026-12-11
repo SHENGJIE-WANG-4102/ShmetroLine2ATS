@@ -176,3 +176,19 @@ ZC/通信失效时，运行列车仍保留原授权到制动停车；停稳后�
 - 部分取代 D3 的「进路内有车则保持至出清」：已进入、自动通过/前自动通过、ARS 排列、压在道岔区段、或有移动车体的进路仍保持；仅人工误排且未进入的无岔静止占用可取消。
 - 【假设】真实联锁对未使用人工进路的取消口径。依据：进路保护的是它发出和将要发出的授权，不是进路下既有的无岔静止占用；现场资料没有这种人工排路后取消的记录。若现场规章要求任何占用都保持进路，则应改用区段故障解锁来清，调度口径需要另定。
 - 公共文件：`src/sim/interlocking.ts`、`src/sim/engine.ts`。测试：`tests/route-cancel.test.ts`（未进入且无岔停稳车→取消成功；已进入 / 移动车体 / 自动通过进路 / 前自动通过进路 / ARS 进路 / 道岔区段停稳车→均拒绝且不破坏原状态）；同时修补 `tests/fuzz-roots.test.ts` 中因 D268 启用 `naturalDepotMoves` 后 2 号线默认运行图不再含反向出段而失效的共用转换轨换端出段夹具，改为按拓扑合成块以继续覆盖该公共仲裁规则（96/96 全过）。
+
+## D282 反向进路冲标自锁与多选路资源准入直通放行（2026-12-11）
+
+- **决定**（10 号线两日随机压测暴露的两处公共核心缺陷）：
+  1. `movement.reversePermission`（`src/sim/movement.ts`）：检查退行后方区段防护时，将 `sec.directionEsp` 改为 `(sec.directionEsp && sec.tdTrain !== tr.id)`，与正向扫描（`movement.ts:396`）口径一致。列车经反向出段/折返进路进站时联锁为本车置位 `directionEsp`（`tdTrain === tr.id`），若在湿滑低粘着下冲标转 RM 退行，本车自身反向防护不再锁死本车退行；他车置位的 `directionEsp` 仍严格阻断。
+  2. `resourceArbitration.admissionBlocked`（`src/sim/resourceArbitration.ts`）：当列车尚未获准（`!decision?.admitted`）时，继续对全部候选选项检查 `routeNeedsResourceProtection`；一旦已获准某一选项 `decision.option`，只对属于 `decision.option` 自身需要保护的进路校验是否处于 `phases[0]`，不再因未选中备选选项在上游更早信号机处开始受保护（如宋园路 `S1122` 绕行存车线、高桥西 `S3422` 经上行入库线）而阻断驶向 `decision.option` 的普通正线接近进路。
+  3. `resourceArbitration.makeRequest` / `optionsFor`（`src/sim/resourceArbitration.ts`）：在独立存车线/尾轨停站驻位（`phase === 'dwell'`、`platform < 0`、`safeHere`）的热备车，出线准入窗口按 `arsReadyAt(tr)` 约束（同站台折返等候），且入线到达独立存车线停点即止步、不把数小时后的出线阶段一并拼入入线动作。此前存车线热备车 06:06 驻位后立刻提前获准 21:58 的出线动作，把宋园路/四川北路上行正线占压长达 16 小时，导致全线上行大面积晚点并触发跨日 `UNFINISHED_OVERNIGHT`。
+  4. `resourceArbitration.optionResourceLinks`（`src/sim/resourceArbitration.ts`）：对 `task.k === 'stop'` 且目标为线路尽头逆向站台（`lineEnd(berth.station)`）或已被备车接替待回段列车（`tr.relievedBy`）的逆向站台泊位（`berth.dir !== links[berth.link].normalDir`）纳入 `resourceLinks`（中间站普通移动闭塞跟车不受影响）。此前被备车接替截短后仅剩单条航中路反向终到停站任务的列车被 `scopeOption` 漏判为普通运行，越过站东交叉渡线停到下行道岔区 `G0107`，与下行站台待发前车迎面死锁。
+  5. `resourceArbitration.clipSafeExit` / `refreshTransits`（`src/sim/resourceArbitration.ts`）：已进入旧资源咽喉（`transit.entered`）但尚未到达旧资源便改派他处（如折返咽喉 `G2805` 抽线改回远端港城路停车场）的列车，一旦离清旧咽喉区段进入普通安全正线即截断退出动作并释放旧 `transit`，不再跨越六站把远端 `G3405` 车场咽喉一并提前占压、反锁前方已到高桥西站台的回段车。
+- **依据**：
+  - 种子 104（双休日）07:24:41 列车 41 在高桥西下行站台（`G3403`）经反向出段进路湿滑冲标 2.69 m，RM 退行被自身 `directionEsp` 报 `ROUTE_CONFLICT` 死锁。
+  - 种子 101/102/104 均在 23:08–23:21 复现：回吴中路定修段列车在宋园路上行 `S1122` 处已获准直通上行至 `S0304→入段` 的 `option 0`，但未选中备选 `option 1` 经 `S1122→S1106(侧向)` 绕行存车线，导致直通正线 `S1122→S1118` 被判阻；种子 104 次日 23:26 在高桥西 `S3422` 同理复现（已获准 `S3414` 入口 `option 0`，未选中 `option 1` 从 `S3422` 起算，阻断了唯一接近进路 `S3422→S3420`）。
+  - 种子 101/102 次日 27:45 均报 `UNFINISHED_OVERNIGHT`（6–9 列车晚点 10–14 小时），洁净整日探针 06:30 复现宋园路 `024-0023` 与四川北路 `014-0009` 驻位即占压上行正线 `G1106/G2106`。
+  - 种子 101 次日 18:07 / 种子 104 次日 15:32 航中路站前折返 `G0107` vs `G0105·下站台` 迎面死锁；种子 102 次日 18:30 江湾体育场 `G2805` 抽线车反锁高桥西 `G3403·下站台` 回段车死锁。
+- **公共文件**：`src/sim/movement.ts`、`src/sim/resourceArbitration.ts`。
+- **测试与验证**：`tests/driver.test.ts` 补本车/他车 `directionEsp` 退行用例；`tests/line10-uto.test.ts` 补宋园路 `S1122` 多选路直通放行与航中路单条反向终到渡线外等候用例；`tests/line10-timetable.test.ts` 补 07:00 存车线热备车不提前占压正线断言；`tests/resource-ownership.test.ts`（6/6）、`tests/resource-source-ready.test.ts`（7/7）、`tests/resource-wait-alternatives.test.ts`（10/10）与 `tests/fuzz-roots.test.ts`（96/96）全过。

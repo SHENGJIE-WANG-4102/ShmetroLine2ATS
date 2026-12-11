@@ -10,7 +10,7 @@ import { gradePermille } from './gradient';
 import { buildTopology, linkChain, type Topology } from './topology';
 import { computeRunTimes, motorsOff, trainPerformance, withPerformance, type AtoState, type RunTimes } from './dynamics';
 import {
-  generatePlan, initialDepotStock, terminalReuseRejections, type PlanContext,
+  generatePlan, initialDepotStock, terminalReuseRejections, depotLedger, type PlanContext,
 } from './timetable';
 import type {
   ActiveRoute, AlarmLevel, Command, DayType, Fault, Plan, PlatformState, SectionState, SignalState, SimConfig,
@@ -255,6 +255,20 @@ export class Sim {
     this.zoneState = topo.zones.map(() => 'CBTC');
     this.exposure = exposureOf(this);
     this.depotStock = this.initialDepotStock();
+    // A recurring operating day must be able to start where it ends: a split the day's own plan
+    // cannot close on is replaced by the split that plan ends with, regenerating until it closes.
+    // Guard fleet conservation: if an incomplete plan left cars unhomed (sum drops), never shrink
+    // depotStock into the next pass.
+    if (!config.depotStock) for (let i = 0; i < 3; i++) {
+      this.planCtx = { ...this.planCtx, initialStock: this.depotStock };
+      this.plan = generatePlan(this.planCtx);
+      const next = depotLedger(topo, this.plan).final;
+      const sumCur = this.depotStock.reduce((a, b) => a + b, 0);
+      const sumNext = next.reduce((a, b) => a + b, 0);
+      if (sumNext !== sumCur || next.every((n, d) => n === this.depotStock[d])) break;
+      this.depotStock = next;
+      if (i === 2) { this.planCtx = { ...this.planCtx, initialStock: this.depotStock }; this.plan = generatePlan(this.planCtx); }
+    }
     // vehicles: the first numbers stand overnight at the terminals, the rest in the depot yards
     const stabled = this.plan.blocks.filter((b) => b.start.kind === 'stable').length;
     for (let i = 1; i <= stabled; i++) this.stabledPool.push(vehicleName(i));

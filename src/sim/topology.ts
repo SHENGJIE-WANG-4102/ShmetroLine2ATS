@@ -1800,8 +1800,9 @@ export function buildTopology(): Topology {
           ? reachLen(ld.group === undefined ? ld.links[1] : nodes[ld.throat].toe!, -1, 4000, (l, d) => l === plat && d === want)
           : reachLen(plat, want, 4000, (l, d) => ld.group === undefined ? l === ld.links[2] && d === 1 : outs(ld).includes(l) && d === 1);
         const cands = (exit ? exits : entries).map((ld) => ({ ld, len: len(ld) })).filter((x) => x.len < Infinity);
-        // a yard whose two leads each take one direction's entries (LeadDef.entryDir) uses that lead
-        const preferred = exit ? [] : cands.filter((x) => x.ld.entryDir === t);
+        // a yard whose two leads each take one direction (LeadDef.entryDir, 港城路停车场) uses that
+        // lead both ways: each direction keeps to its own throat, exits and entries never share one
+        const preferred = cands.filter((x) => x.ld.entryDir === t);
         const best = (preferred.length ? preferred : cands).sort((a, b) => a.len - b.len)[0];
         if (best) return { station: S, reverse, path: own.indexOf(best.ld) };
       }

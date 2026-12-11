@@ -13,7 +13,7 @@ import { parseTime } from './calendar';
 import type { Topology } from './topology';
 import { ahead, directionToward, lineEnd, nextStations, safeWaitingPoint, stablingBerth, stationPath, turnbackLeadBerth } from './topology';
 import type { RunTimes } from './dynamics';
-import { cancelTrip, type Block, type DayType, type Plan, type PlanStop, type StopTask, type Task, type Trip, type TripKind, type TrackDir } from './model';
+import { cancelTrip, STANDBY_CALL, type Block, type DayType, type Plan, type PlanStop, type StopTask, type Task, type Trip, type TripKind, type TrackDir } from './model';
 import { MIN_DWELL, plannedDwell } from './calibration';
 import { STATIONS, OPERATIONS, LINE_INFO, DIRECTIONS, SIMULATION, stationOpened, type FixedRun } from '../data/current';
 import { FIXED_LATE_TRAINS, POSSESSIONS } from '../data/current';
@@ -1009,6 +1009,25 @@ export function layoutService(ctx: PlanContext) {
     const { dir } = origin, from = stationIndex(origin.from), to = stationIndex(origin.to);
     const opener = addTrip(dir, 'ins', from, to, buildStops(ctx, dir, from, to, origin.dep, true, factorAt), true);
     firstService.push(opener);
+    // 官方首班之间的间隔：一条线的两个首班可能在同一站群上前后只差不到一个 headway（航中路 05:30
+    // 的首班追上前面的虹桥火车站 05:25 首班），公开资料只给各自始发分钟。停在第一个不足 headway 的
+    // 站前，把后段整体顺延到在每一站都落后同向车至少 MIN_HEADWAY；始发分钟不动。
+    {
+      let hold = 0, first = opener.stops.length;
+      for (const t of trips) {
+        if (t === opener || t.dir !== dir) continue;
+        for (let k = 1; k < opener.stops.length; k++) {
+          const p = opener.stops[k], q = t.stops.find(x => x.st === p.st);
+          if (!q || Math.abs(p.dep - q.dep) >= MIN_HEADWAY - 1e-6) continue;
+          first = Math.min(first, k);
+          hold = Math.max(hold, q.dep + MIN_HEADWAY - p.dep);
+        }
+      }
+      if (hold > 1e-6 && first > 0 && first < opener.stops.length) {
+        opener.stops[first - 1].dep += hold;
+        for (const p of opener.stops.slice(first)) { p.arr += hold; p.dep += hold; }
+      }
+    }
     // 用户决定（2026-11-14）：an earlier train running through the origin station that would
     // reach it before the origin has left by a headway stands at the station before it, and
     // runs on from there that much later, a headway behind it at every station they share
@@ -1302,6 +1321,9 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
   const {topo} = ctx, pairs: [number, number, number, number, number?][] = [], anchors: number[] = [];
   const starts=new Map<number,number>();
   const issues: PlanIssue[] = [];
+  /** 「没有可行载客接续」 by the run it leaves unsupplied: the duty may still give it a car
+   * (a position run reaching its origin), and then the run operates and the issue is moot */
+  const unserved: { issue: PlanIssue; service: number }[] = [];
   const reserved = new Set<number>();
   const factor = (t: number) => dwellFactorAt(ctx.dayType,t);
   const index = new DepIndex(requests);
@@ -1315,7 +1337,9 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
       for (const p of fixed) if (alight.has(p.st)) p.noBoard=true;
       // D268: a car arriving at the origin turns there into the fixed run (no feeder, no car out of a yard).
       // The wait may use the terminal's full layover (周末延时车与末班车在虹桥火车站前后节拍不齐).
-      const turning=turnbackAt(topo,from,back) ? requests.filter(t=>t.dir===back&&t.to===from&&!reserved.has(t.id)&&!t.locked&&!published.has(t.id)
+      // A fixed run the draft already laid (kind 'extra', locked because it must run) turns on into the
+      // next one: 虹桥火车站—新江湾城 的延时车到新江湾城换端就是回程那班（两段都是定点班车）。
+      const turning=turnbackAt(topo,from,back) ? requests.filter(t=>t.dir===back&&t.to===from&&!reserved.has(t.id)&&(!t.locked||t.kind==='extra')&&!published.has(t.id)
         && !isPublishedOrigin(ctx,t)&&t.stops.at(-1)!.arr+minTurn(from)<=departure&&departure-t.stops.at(-1)!.arr<=MAX_LAYOVER)
         .sort((a,b)=>b.stops.at(-1)!.arr-a.stops.at(-1)!.arr)[0] : undefined;
       if(turning){
@@ -1381,7 +1405,8 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
         }
         const service:ServiceRequest={id:requests.length,dir:direction,kind:'extra',from,to,stops:fixed,revenue:true,locked:true};
         requests.push(service);index.add(service);anchors.push(service.id);
-        issues.push({severity:'error',code:'UNASSIGNED',t:departure,text:`${run.from} 定点班车没有可行载客接续`});
+        const issue: PlanIssue = {severity:'error',code:'UNASSIGNED',t:departure,text:`${run.from} 定点班车没有可行载客接续`};
+        issues.push(issue); unserved.push({issue, service: service.id});
         continue;
       }
       reserved.add(choice.arrival.id); choice.arrival.to=choice.station;choice.arrival.kind='wd';choice.arrival.stops=choice.prefix;choice.arrival.locked=true;
@@ -1394,7 +1419,10 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
   }
   // A fixed service may finish before its yard portal. Represent the rest as
   // an actual carrying service, rather than an implicit empty task.
+  // (a fixed run whose car turns on into the next fixed run — 新江湾城 的延时车 — needs none)
+  const continues = new Set(pairs.map(pair => pair[0]).filter(id => id >= 0));
   for(const pair of pairs){
+    if (continues.has(pair[2])) continue;
     const service=requests[pair[2]],depot=pair[3],target=depot>=0?entryStation(topo,depot,service.dir):-1;
     if(target===service.to)continue;
     // A fixed run may end at a line end with its yard behind it (周末延时到虹桥火车站): the car
@@ -1416,7 +1444,7 @@ export function draftFixedPassengerSupply(ctx: PlanContext, requests: ServiceReq
     const returning:ServiceRequest={id:requests.length,dir,kind:'wd',from:service.to,to:target,stops,revenue:true,locked:true};
     requests.push(returning);index.add(returning);pair[4]=returning.id;
   }
-  return {pairs,anchors,starts,issues};
+  return {pairs,anchors,starts,issues,unserved};
 }
 
 /** Match draft requests to stock and daily homes, publish their final passenger
@@ -1467,7 +1495,7 @@ export function restorePlans(stored: readonly StoredPlan[]) {
 
 function buildPlan(ctx: PlanContext): Plan {
   const { requests, periods, firstService: published, issues: layoutIssues } = layoutService(ctx);
-  const fixedDraft = CARRY_MOVES ? draftFixedPassengerSupply(ctx, requests, published, ctx.fixedRuns ?? FIXED_LATE_TRAINS) : {pairs: [], anchors: [], starts:new Map<number,number>(), issues: []};
+  const fixedDraft = CARRY_MOVES ? draftFixedPassengerSupply(ctx, requests, published, ctx.fixedRuns ?? FIXED_LATE_TRAINS) : {pairs: [], anchors: [], starts:new Map<number,number>(), issues: [] as PlanIssue[], unserved: [] as { issue: PlanIssue; service: number }[]};
   const patrols = draftPatrols(ctx, requests);
   const transfers = draftTransfers(ctx, requests);
   const standbyIssues = draftStoredStandby(ctx, requests);
@@ -1627,7 +1655,8 @@ function draftPatrols(ctx: PlanContext, requests: ServiceRequest[]) {
 
 /** D178: the day duty from the terminal pools (duty/planner.ts). */
 function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], periods: Period[], published: ReadonlySet<number>, layoutIssues: PlanIssue[],
-  fixedDraft: { pairs: [number, number, number, number, (number | undefined)?][]; anchors: number[]; issues: PlanIssue[] },
+  fixedDraft: { pairs: [number, number, number, number, (number | undefined)?][]; anchors: number[]; issues: PlanIssue[];
+    unserved: readonly { issue: PlanIssue; service: number }[] },
   reservedStarts: Map<number, number>, patrols: readonly number[][] = [], draftedEnds: ReadonlyMap<number, number> = new Map()): Plan {
   const W = 0;
   const locked = new Set(requests.filter(r => r.locked || published.has(r.id) || isPublishedOrigin(ctx, r)).map(r => r.id));
@@ -1722,7 +1751,14 @@ function buildPoolPlan(ctx: PlanContext, requests: readonly ServiceRequest[], pe
     overlays: [], fleetPeak: 0,
   };
   laidOutService.set(plan, serviceStructure);
-  generationIssues.set(plan, [...layoutIssues, ...fixedDraft.issues, ...issues, ...serviceStructureIssues(plan)]);
+  // A fixed run the draft left without a passenger continuation still runs when the duty gives it a
+  // car by a position run to its origin (23:47 新江湾城 的计划外空放): the run operates, so no issue.
+  const servedFixed = new Set<PlanIssue>(fixedDraft.unserved.filter(({ service }) => {
+    const t = trips[service], start = t && blocks[t.block]?.start;
+    return !!t && !t.cancelled && (t.prev !== undefined || start?.kind === 'depot'
+      || start?.kind === 'stable' && start.berth !== undefined);
+  }).map(({ issue }) => issue));
+  generationIssues.set(plan, [...layoutIssues, ...fixedDraft.issues.filter(i => !servedFixed.has(i)), ...issues, ...serviceStructureIssues(plan)]);
   numberPlan(plan);
   rejectedTurns.set(plan, []);
   plan.fleetPeak = fleetPeak(plan);
@@ -2915,10 +2951,27 @@ export function blockTasks(topo: Topology, plan: Plan, block: Block, fromTrip = 
     if (next) {
       if (next.dir !== trip.dir) {
         // a spare kept on a platform track (a station's middle track) sets down and changes ends
-        // on it like any train turning there; one in a storage track backs in from the platform
-        const hot = trip.standby && hotStandbyPlaces(topo).find(p => p.station === trip.to && p.depot && topo.berths[p.berth]?.kind !== 'platform');
+        // on it like any train turning there; one in a storage track pulls past the platform to
+        // the station's shunt point, changes ends there and sets back in, like an overnight car
+        // (the same move appendBlockEndTasks makes for a car parking in it)
+        const hot = trip.standby ? hotStandbyPlaces(topo).find(p => p.station === trip.to && p.depot && topo.berths[p.berth]?.kind !== 'platform') : undefined;
         const berth = hot && storageArrivalBerth(topo, hot.berth, trip.dir);
-        if (berth !== undefined && berth !== false) {
+        const shunts = hot?.track === 'storage' ? topo.stations[trip.to].shuntEntries : [];
+        const shuntIn = hot && shunts.find(e => e.storageLink === topo.berths[hot.berth].link && e.incoming === trip.dir);
+        const shuntOut = hot && shunts.find(e => e.storageLink === topo.berths[hot.berth].link && e.incoming === next.dir);
+        const park = hot && storageArrivalBerth(topo, hot.berth, next.dir);
+        const plat = hot ? platformBerth(topo, trip.to, next.dir) : -1;
+        const platBack = hot && topo.berths.find(b => b.platform === topo.berths[plat].platform
+          && b.link === topo.berths[plat].link && b.dir === -topo.berths[plat].dir);
+        if (shuntIn && shuntOut && typeof park === 'number' && platBack) {
+          // the car waits in the storage facing the way it will leave in, and is called out
+          // early enough (the runtime's standby lead) to stand at the departure platform
+          tasks.push({ k: 'reverse', berths: [shuntIn.berth], chosen: shuntIn.berth, station: trip.to, minTime: 40 });
+          tasks.push({ k: 'stop', berth: park, station: trip.to, trip: -1, arr: null, dep: next.stops[0].dep - STANDBY_CALL,
+            doors: false, revenue: false, note: '热备驻位' });
+          tasks.push({ k: 'reverse', berths: [shuntOut.berth], chosen: shuntOut.berth, station: trip.to, minTime: 40 });
+          tasks.push({ k: 'reverse', berths: [platBack.id], chosen: platBack.id, station: trip.to, minTime: 40 });
+        } else if (berth !== undefined) {
           tasks.push({ k: 'reverse', berths: [berth], chosen: berth, station: trip.to, minTime: 40 });
         } else addTurnback(topo, trip, tasks);
         const reverse = tasks.at(-1);
@@ -3393,8 +3446,10 @@ export function storageOccupancy(topo: Topology, plan: Plan, waiting: ReturnType
       const hot = a.standby && hotPlaces.find(p => p.station === a.to);
       // Multiple rear tracks are assigned at runtime. Aggregate capacity is
       // checked by terminalOccupancy; only a fixed/single slot is reserved here.
+      // A platform-faced middle track (新江湾城、三林) is a platform: its stands are booked
+      // through the planned-wait calendar below, where only the long ones take the link.
       const rear = topo.stations[a.to].turnbackBerths;
-      const berth = hot && hot.depot ? hot.berth : rear.length === 1 ? rear[0] : undefined;
+      const berth = hot && hot.depot ? hot.berth : rear.length === 1 && topo.berths[rear[0]].kind !== 'platform' ? rear[0] : undefined;
       if (berth !== undefined) add(berth, a.stops.at(-1)!.arr, d.stops[0].dep, b.id);
     }
   }

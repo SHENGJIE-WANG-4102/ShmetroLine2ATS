@@ -275,6 +275,13 @@ describe('driver controls and physical enable',()=>{
    const h=classify(s,t);expect(h).toMatchObject({code:'ROUTE_CONFLICT',train:-1,plannedUntil:0});
    expect(HALT[h.code].exempt).toBe(false);Object.assign(sec,{[flag]:before});
   }
+  // 本车自身反向进路置位的 directionEsp（tdTrain === t.id）不应锁死本车冲标退行；他车占有的仍阻断
+  const prevEsp=sec.directionEsp, prevTdTrain=sec.tdTrain;
+  Object.assign(sec,{directionEsp:true,tdTrain:t.id});
+  expect(reversePermission(s,t)).toMatchObject({ok:true});
+  Object.assign(sec,{directionEsp:true,tdTrain:t.id+1});
+  expect(reversePermission(s,t)).toMatchObject({ok:false,code:'ROUTE_CONFLICT'});
+  Object.assign(sec,{directionEsp:prevEsp,tdTrain:prevTdTrain});
   s.topo={...s.topo,routes:s.topo.routes.map((r,i)=>i===0?{...r,steps:[{link:t.link,dir:t.dir===1?-1:1}]}:r)};
   sec.lockRoute=0;s.routes.set(0,{owner:-1,arsTrain:-1,committed:-1,route:0,state:'locked'} as any);
   expect(classify(s,t)).toMatchObject({code:'ROUTE_CONFLICT',train:-1,plannedUntil:0});

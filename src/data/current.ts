@@ -60,6 +60,8 @@ export function fleetEntry(no: string) {
 }
 
 export const { FIRST_LAST, HQ_LATE_RUN, FIXED_LATE_TRAINS, OFFICIAL_HEADWAYS } = LINE.firstLast;
+/** the whole first/last block, for tools that also need the westbound column list */
+export const FIRST_LAST_DATA = LINE.firstLast;
 export const { OTHER_LAST_TRAINS } = LINE.lastTrains;
 
 /** Behaviour is selected by explicit capability, never by automation display labels. */

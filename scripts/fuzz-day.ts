@@ -187,7 +187,8 @@ export function runFuzz(o: FuzzOptions) {
           if (!dc.uto.stages.includes(train.uto.stage)) dc.uto.stages.push(train.uto.stage);
           if (train.uto.stage === "manual" && !dc.uto.modes.includes(train.mode)) dc.uto.modes.push(train.mode);
           if (train.uto.target === "DTO") restoring.add(train.id);
-          if (train.uto.stage === "manual" && train.mode === "CM" && train.dtoInhibit === "车载全自动功能故障") dc.uto.faultAtpm = true;
+          // D197 (用户决定 2026-11-15): FAM 故障先降随车人员 ATO（AM），若 ATO 同时故障则降 ATPM（CM）
+          if (train.uto.stage === "manual" && (train.mode === "AM" || train.mode === "CM") && train.dtoInhibit === "车载全自动功能故障") dc.uto.faultAtpm = true;
         } else if (train.mode === "DTO" && restoring.delete(train.id)) dc.uto.famRestored++;
       }
       for (const fault of sim.faults) if (fault.kind === "trainUto" && fault.since >= 0 && !observedFaults.has(fault.id)) {

@@ -140,10 +140,18 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** last service departure per station and direction */
   const slot = (st: number, dir: TrackDir) => st * 2 + (dir === 'DN' ? 1 : 0);
   const lastService: number[] = [];
-  // (of the service trains: a yard run or positioning run is no service a later move may follow)
+  // All revenue services including published fixed/extended runs (`extra`): while any passenger
+  // train is still calling along a section, a non-boarding move behind it must keep calling pace
+  // instead of running non-stop and overtaking the slower stopping service.
+  const lastPassenger: number[] = [];
+  // (of the service trains: a yard run or positioning run is no service a later move may follow;
+  //  a fixed run (extra) is a published service of its own and is not the boarding boundary: a later
+  //  positioning move must not board past the last regular train because a fixed run follows it)
   const POSITIONING = new Set(['ins', 'wd', 'empty', 'adj']);
-  for (const t of services) if (t.revenue && !POSITIONING.has(t.kind) && t.kind !== 'extra') for (const p of t.stops.slice(0, -1)) if (p.stop)
-    lastService[slot(p.st, t.dir)] = Math.max(lastService[slot(p.st, t.dir)] ?? -Infinity, p.dep);
+  for (const t of services) if (t.revenue && !POSITIONING.has(t.kind)) for (const p of t.stops.slice(0, -1)) if (p.stop) {
+    lastPassenger[slot(p.st, t.dir)] = Math.max(lastPassenger[slot(p.st, t.dir)] ?? -Infinity, p.dep);
+    if (t.kind !== 'extra') lastService[slot(p.st, t.dir)] = Math.max(lastService[slot(p.st, t.dir)] ?? -Infinity, p.dep);
+  }
   const followingReturns = (opts.added ? [] : SIMULATION.timetable.serviceData[ctx.dayType].followingReturns ?? []).map(rule => ({
     from: STATIONS.findIndex(st => st.id === rule.from),
     depot: depotIndex(topo, rule.depot),
@@ -307,20 +315,22 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
     const carrying = opened(built, dir);
     if (carrying.carrying) {
       // 【假设】D178: past the last service of its direction a move boards nobody. D268: from the
-      // first station it reaches after that last service it calls nowhere more (a closed line is
-      // passed, not served), so its times are built again with those stations passed
-      const closed = (stops: PlanStop[]) => stops.findIndex((p, i) => i > 0 && p.dep > (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6);
+      // first station it reaches after the last passenger stream (including fixed/extended runs)
+      // has passed it calls nowhere more (a closed line is passed, not served), so its times are
+      // built again with those stations passed.
+      const closed = (stops: PlanStop[]) => stops.findIndex((p, i) => i > 0 && p.dep > (lastPassenger[slot(p.st, dir)] ?? Infinity) + 1e-6);
       let stops = carrying.stops;
       for (let cut = closed(stops); cut > 0 && cut < stops.length - 1;) {
         const calls = new Set(stops.slice(0, cut).map(p => p.st));
         const rebuilt = opened(buildStops(ctx, dir, from, to, start, true, factor, st => calls.has(st)), dir).stops;
-        // a station passed before its last service has gone keeps its call: cut later and build again
-        const early = rebuilt.findIndex((p, i) => i >= cut && i < rebuilt.length - 1 && p.dep <= (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6);
+        // a station passed before its last passenger stream has gone keeps its call: cut later and build again
+        const early = rebuilt.findIndex((p, i) => i >= cut && i < rebuilt.length - 1 && p.dep <= (lastPassenger[slot(p.st, dir)] ?? Infinity) + 1e-6);
         if (early < 0) { stops = rebuilt; break; }
         cut = early + 1;
       }
       for (const p of stops) if (p.dep > (lastService[slot(p.st, dir)] ?? Infinity) + 1e-6) p.noBoard = true;
       const serving = stops.slice(0, -1).some(p => p.stop && !p.noBoard);
+      const pacing = stops.slice(0, -1).some(p => p.stop && p.dep <= (lastPassenger[slot(p.st, dir)] ?? -Infinity) + 1e-6);
       if (serving && positioning) for (const p of stops) if (p.stop && !wanted(p, dir)) p.noBoard = true;
       // D268: a positioning exit that crosses the core with nobody to board there is only
       // passing it to reach a departure on the other side: it must not carry there, and a
@@ -330,8 +340,9 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
         return { stops, revenue: false };
       }
       if (stops.slice(0, -1).some(p => p.stop && !p.noBoard)) return { stops, revenue: true };
-      // a service no train is wanted on: it calls as the trains around it do, boarding nobody
-      if (serving) return { stops, revenue: false };
+      // a service no train is wanted on, or an empty return pacing an extended passenger stream:
+      // it calls as the trains around it do, boarding nobody
+      if (serving || pacing) return { stops, revenue: false };
       // boarding nobody anywhere: an empty run, passing every station
       const empty = buildStops(ctx, dir, from, to, start, false, 1);
       empty[0].stop = false;
@@ -597,14 +608,14 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   };
   /** the yard's lowest stock from `t` on with `delta` more at `t` (exits
    * before entries at the same instant; entries held ahead count) */
-  const lowest = (yard: Yard, t: number, delta: number) => {
+  const lowest = (yard: Yard, t: number, delta: number, until = Infinity) => {
     let stock = yard.stock, low = Infinity, added = false;
     for (const e of eventsOf(yard)) {
-      if (!added && (t < e.at || t === e.at && delta < e.d)) { stock += delta; added = true; low = Math.min(low, stock); }
+      if (!added && (t < e.at || t === e.at && delta < e.d)) { stock += delta; added = true; if (t <= until) low = Math.min(low, stock); }
       stock += e.d;
-      if (e.at >= t) low = Math.min(low, stock);
+      if (e.at >= t && e.at <= until) low = Math.min(low, stock);
     }
-    if (!added) low = Math.min(low, stock + delta);
+    if (!added && t <= until) low = Math.min(low, stock + delta);
     return low;
   };
   const canDraw = (yard: Yard, t: number) => lowest(yard, t, -1) >= 0;
@@ -629,13 +640,14 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** the depot side of a move entering `depot` running `dir`: its entry path and a free road */
   const entryFits = (depot: number, dir: TrackDir, en: number, stops: PlanStop[]) => T('entry', entryClear(depot, dir, en, stops))
     && T('full', canTake(depot, stops.at(-1)!.arr + DEPOT_ENTRY_CLEAR));
-  /** a car leaves `yard`'s depot on `trip`, its first move */
-  const leaveYard = (yard: Yard, trip: GenTrip) => {
+  /** a car leaves `yard`'s depot on `trip`, its first move (`exited`: its exit is already booked,
+   * a standby's return was fitted against it) */
+  const leaveYard = (yard: Yard, trip: GenTrip, exited = false) => {
     const depot = yard.depot;
     startOf.set(trip.id, { kind: 'depot', depot, time: 0 });
     const [from, to] = outboundWindow(ctx, depot, trip);
     outbound.push({ depot, dir: trip.dir, from, to });
-    addExit({ yard: yard.id, at: depotStartTime(ctx, depot, trip) });
+    if (!exited) addExit({ yard: yard.id, at: depotStartTime(ctx, depot, trip) });
   };
   /** a car enters `depot` at the end of `trip` */
   const enterYard = (depot: number, trip: GenTrip) => {
@@ -681,16 +693,30 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
       const yard = yards[depot], run = there.stops.at(-1)!.arr - window.from;
       const arrives = (stops: PlanStop[]) => stops.at(-1)!.arr >= window.from - 1e-6 && stops.at(-1)!.arr <= window.from + STANDBY_SLIP;
       const from = Math.max(OPENING.dayStart, notBefore, window.from - run - 60), until = window.from + STANDBY_SLIP - run + 60;
-      const out = fitAfter(dir, ex, P, from, until, undefined, stops => arrives(stops) && exitFits(yard, dir, stops));
+      // The car is out of the yard only from this exit to its return at the window's end: the yard
+      // bears it between the two, judged on the stock it physically holds. D268's rebalance lowers a
+      // giver yard's planning count (`yard.stock`, so its morning departures fall to the other yard),
+      // but that count stands for departure assignment, not for a shortage of cars in the racks.
+      const physical = Math.min(ctx.initialStock?.[depot] ?? topo.depots[depot].capacity, topo.depots[depot].capacity);
+      const spare = (stops: PlanStop[]) => {
+        const at = depotStartTime(ctx, depot, { dir, stops }), offset = physical - yard.stock;
+        return at >= notBefore && lowest(yard, at, -1, window.to) + offset >= 0 && lowest(yard, at, 0) + offset >= 0;
+      };
+      const out = fitAfter(dir, ex, P, from, until, undefined, stops => arrives(stops) && T('exit', exitClear(depot, dir, stops)) && T('stock', spare(stops)));
       if (!out) {
         // the slot and the lead exist but the yard has no car to spare then
         if (fitAfter(dir, ex, P, from, until, undefined, stops => arrives(stops) && exitClear(depot, dir, stops))) reason = '基地库存';
         continue;
       }
       const latest = Math.min(window.to + STANDBY_SLIP, (night?.after ?? Infinity) - 60 - MIN_HEADWAY);
+      // The duty's own exit is part of the day while its return is fitted: the car is out of the
+      // yard from the morning, so a yard whose day closes at its own count (港城路 36/36) still has
+      // the place to take it back. It is booked now and `leaveYard(..., true)` adds no second one.
+      addExit({ yard: yard.id, at: depotStartTime(ctx, depot, { dir, stops: out.stops }) });
       const into = fitAfter(back, P, en, window.to, latest, undefined, stops => entryFits(depot, back, en, stops)
         && (place.track !== 'turnback' || T('standby-track', reserve(P, out.stops.at(-1)!.arr, stops[0].dep, false))));
       if (!into) {
+        exits.pop(); ledgerVersion++;
         // the way home exists but the station's turning needs this track meanwhile
         reason = place.track === 'turnback' && fitAfter(back, P, en, window.to, latest, undefined, stops => entryFits(depot, back, en, stops)) ? '折返线容量' : '回段';
         continue;
@@ -699,7 +725,7 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
       const arrival = addMove(dir, ex, P, out.stops, out.revenue), departure = addMove(back, P, en, into.stops, into.revenue);
       arrival.standby = true;
       link(arrival, departure);
-      leaveYard(yard, arrival);
+      leaveYard(yard, arrival, true);
       enterYard(depot, departure);
       return undefined;
     }

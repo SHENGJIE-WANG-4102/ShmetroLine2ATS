@@ -16,7 +16,9 @@ const H = (h: number, m = 0) => h * 3600 + m * 60;
  * 平衡算出虹桥 5/8、支线 3/8、东段 5/8；周末另用 extHQT/extHZL 到新江湾城，让
  * 江湾体育场—新江湾城 12 班/时、新江湾城—基隆路 6 班/时。 */
 const WEEKDAY_PATTERN = ['big', 'branch', 'shortHQT', 'big', 'branch', 'shortHQT', 'big', 'shortHZL'];
-const WEEKEND_PATTERN = ['big', 'branch', 'extHQT', 'shortHQT', 'big', 'extHQT', 'extHZL', 'shortHZL'];
+// 双休日三条到新江湾城终到的交路放到槽位 1、4、7（间隔 675/675/450 s）：新江湾城只有一条
+// 中间折返线，到发占用从到站算到下一班发车，两条终到车 225 s 挨着到会重叠（实测校验期）。
+const WEEKEND_PATTERN = ['big', 'extHQT', 'shortHQT', 'branch', 'extHQT', 'shortHZL', 'big', 'extHZL'];
 const templates: Record<string, Template> = {
   opening: { id: 'opening', name: '早间过渡', desc: '虹桥火车站、航中路两条支线往基隆路，逐渐接近高峰【假设】', pattern: ['big', 'branch'], headway: 600 },
   morning: { id: 'morning', name: '工作日早高峰', desc: '八槽：虹桥 5、航中路 3，江湾体育场小交路 3；核心段平均2分30秒', pattern: WEEKDAY_PATTERN, headway: 150, peak: true },
@@ -59,8 +61,15 @@ const weekdayPeaks: ServiceData['peaks'] = {
 };
 const service = (lateHeadway = 900): ServiceData => ({ peaks: {}, overrides: [], openingSupplements: [], lateHeadway, standby: [] });
 
-/** 首班另起：航中路支线首班 05:30（官网），由排图的开班过渡/支线相位自然生成，不另列。 */
-const firstOrigins: SimulationData['timetable']['firstOrigins'] = [];
+/** 官网首班车在始发站的钟点（reference/line10/official-timetable.md）：航中路 05:30 往基隆路；
+ * 新江湾城 05:25 往虹桥火车站、05:30 往航中路（首班由港城路停车场出段）；基隆路 05:30 往航中路。
+ * 虹桥火车站 05:25、基隆路 05:25 往虹桥火车站由 trunk 首班曲线自然生成，不另列。 */
+const firstOrigins: SimulationData['timetable']['firstOrigins'] = [
+  { dir: 'DN', from: 'HZL', to: 'JLL', dep: H(5, 30) },
+  { dir: 'UP', from: 'XJWC', to: 'HQT', dep: H(5, 25) },
+  { dir: 'UP', from: 'XJWC', to: 'HZL', dep: H(5, 30) },
+  { dir: 'UP', from: 'JLL', to: 'HZL', dep: H(5, 30) },
+];
 
 /** 运营前巡道车（用户决定 2026-12-11）：从吴中路定修段覆盖支线与主线西段，港城路停车场覆盖
  * 东段与主线；跑完在终点等第一趟发车。出车与走行按 POSSESSIONS.morningUntil 与排图自然排。 */
@@ -117,15 +126,18 @@ export const LINE10_SIMULATION: SimulationData = {
       weekday: { ...service(900), peaks: weekdayPeaks, overrides: [
         { from: H(7, 30), to: H(8, 20), template: 'morningUpBuild', dir: 'UP', label: '早高峰' },
       ] },
-      weekend: { ...service(720), peaks: {}, overrides: [
-        // 双休日上行相位错开 675 s（3 个槽）：新江湾城单条折返线，上下行同相位时到达车要等
-        // 近 30 分钟才有折返位，错开相位后到达即能接上下一班上行【假设，按折返线排点试算】。
-        { from: H(8, 20) - 675, to: H(22, 30), template: 'weekend', dir: 'UP', label: '日间' },
-      ] },
+      weekend: { ...service(720), peaks: {}, overrides: [] },
     },
-    // 【假设】早间从吴中路向港城路调车 4 列（空车经龙溪路下行，约 65 min）：虹桥火车站只能由
-    // 港城路方向下行到达，morning peak 前的短交路回送要靠港城路库存；实测未见到空放，按运营需要排。
-    depotTransfers: [{ from: 'WZL', to: 'GCL', dep: [H(5, 30), H(5, 40), H(5, 50), H(6), H(6, 10), H(6, 20), H(6, 30)], days: ['weekday'] }],
+    // 【假设】早间从吴中路向港城路调车（空车经龙溪路下行，约 65 min）：虹桥火车站只能由
+    // 港城路方向下行到达，早高峰前的短交路回送要靠港城路库存；实测未见到空放，按运营需要排。
+    // 双休日延时（虹桥火车站—新江湾城 22:47—00:00）把西端车都留在虹桥火车站，只有港城路能接；
+    // 夜里再把港城路的车空送回吴中路，补次日西部早班的缺口（配线决定：反向到不了虹桥火车站）。
+    depotTransfers: [
+      { from: 'WZL', to: 'GCL', dep: [H(5, 30), H(5, 40), H(5, 50), H(6), H(6, 10), H(6, 20), H(6, 30)], days: ['weekday'] },
+      // 双休日延时运营后东段车都留在港城路，夜里空 2 列回吴中路，补次日西部早班的缺口；
+      // 放在最后一批正线车回段之后（00:57 以后），不和回段共用咽喉。
+      { from: 'GCL', to: 'WZL', dep: [H(25, 10), H(25, 40)], days: ['weekend'] },
+    ],
     opening: { outerAlternation: 0, stockUntil: H(12), redirectFrom: H(5), emptyFeedersFrom: H(20), feederUntil: H(26), stableUntil: H(10), dayStart: H(4), defaultStableDeparture: H(6) },
     outerBandMargin: 0,
     overlays: [],
@@ -145,7 +157,7 @@ export const LINE10_SIMULATION: SimulationData = {
       depot: { HQT: 'GCL', HZL: 'WZL', XJWC: 'GCL', JWTC: 'GCL', JLL: 'GCL' },
       // 虹桥火车站：站台两线 + 站西两尾轨 + 两条中间线可同时停 6 列【假设，按配线图股道数折算】；
       // 新江湾城：中间折返线 + 两侧正线站台可同时停 3 列【假设】。
-      capacity: { HQT: 6, HZL: 2, XJWC: 3, JWTC: 3, JLL: 4 },
+      capacity: { HQT: 6, HZL: 2, XJWC: 1, JWTC: 3, JLL: 4 },
       maxPresent: { HQT: 6, HZL: 2, XJWC: 3, JWTC: 3, JLL: 4 },
     },
     firstOrigins, patrols,

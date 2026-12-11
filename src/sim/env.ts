@@ -108,9 +108,14 @@ export function setLowAdhesion(sim: Sim, on: boolean): { ok: boolean; msg: strin
 
 function intervalSections(sim: Sim, west: number): number[] {
   const { topo } = sim;
-  const a = topo.stations[west].chain + 120;
-  const b = topo.stations[west + 1].chain - 120;
-  return topo.sections.filter((s) => (s.track === 'DN' || s.track === 'UP') && s.chainFrom >= a - 1 && s.chainTo <= b + 1 && s.kind === 'plain').map((s) => s.id);
+  const from = topo.stations[west].chain, to = topo.stations[west + 1].chain;
+  const pick = (a: number, b: number) => topo.sections.filter((s) => (s.track === 'DN' || s.track === 'UP')
+    && s.chainFrom >= a - 1 && s.chainTo <= b + 1 && s.kind === 'plain').map((s) => s.id);
+  // the throat margin keeps the possession off the station's switches; on a short interstation
+  // it can leave no plain track at all, and the possession then covers the plain track between
+  // the two station chains (without the margin, still none of the throat's switches)
+  const inside = pick(from + 120, to - 120);
+  return inside.length ? inside : pick(from, to);
 }
 
 /** `carried`: possessions still in force from the previous operating day

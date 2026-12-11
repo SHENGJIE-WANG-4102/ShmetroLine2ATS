@@ -822,6 +822,19 @@ export function updateTrainTasks(sim: Sim, tr: Train, dt = 0.1) {
     // The same departure-clock update applies to every driving mode and hold.
     if (st.dep !== null && sim.t > st.dep) tr.delay = sim.t - st.dep;
     const p = topo.berths[st.berth].platform;
+    if (p < 0) {
+      // a stand in a siding: no platform, doors or PSD work; leave at the drawn time
+      if (sim.t < tr.dwellUntil || tr.hold || tr.eb || tr.failed) return;
+      tr.tasks.shift();
+      tr.phase = 'run';
+      tr.phaseSince = sim.t;
+      if (st.dep !== null) tr.delay = sim.t - st.dep;
+      tr.pendingDeparture = st;
+      if (sim.berthRes.get(st.berth) === tr.id) sim.berthRes.delete(st.berth);
+      setTripFromTasks(sim, tr);
+      if (tr.tasks[0] && (tr.tasks[0].k === 'reverse' || tr.tasks[0].k === 'stable')) resolveChoice(sim, tr, tr.tasks[0]);
+      return;
+    }
     const ps = sim.plat[p];
     if (ps.esp) { tr.dwellUntil = Math.max(tr.dwellUntil, sim.t + 1); return; }
     // handed back to automatic driving before the driver opened: open now
@@ -961,6 +974,20 @@ function arriveAtBerth(sim: Sim, tr: Train, task: Task) {
     if (duty?.start.kind === 'stable' && duty.start.berth === task.berth && duty.trips[0] === task.trip
       && task.dep !== null && sim.t < task.dep - 60) return;
     const p = topo.berths[task.berth].platform;
+    if (p < 0) {
+      // a planned stand in a siding (a hot standby in a storage track): no
+      // platform, doors or passenger work — hold to the task's departure and run on
+      tr.phase = 'dwell';
+      tr.phaseSince = sim.t;
+      tr.arrivedAt = sim.t;
+      tr.atoButtons = { f: false, g: false };
+      tr.lastStation = task.station;
+      if (task.arr !== null) tr.delay = sim.t - task.arr;
+      recordTrace(sim, tr, true);
+      tr.dwellUntil = tr.depReadyAt = task.dep !== null
+        ? Math.max(sim.t + (task.minDwell ?? MIN_DWELL), task.dep) : sim.t + (task.minDwell ?? MIN_DWELL);
+      return;
+    }
     const ps = sim.plat[p];
     tr.phase = 'dwell';
     tr.phaseSince = sim.t;

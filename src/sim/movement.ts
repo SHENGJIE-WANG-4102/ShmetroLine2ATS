@@ -805,7 +805,7 @@ export function reversePermission(sim: Sim, tr: Train, distance = Math.max(0, -s
       ? sim.trains.get(route.directionTrain) : undefined;
     if (associated && authorityOverlaps(sim, associated, swept))
       return { ok: false, detail: associated.mode === 'RM' ? '关联列车RM无授权边界' : `退行范围与列车${associated.id}已发移动授权重叠`, train: associated.id, code: 'TRAIN_AHEAD' };
-    if (sec.blocked || sec.envTsr < 0 || sec.directionEsp || sec.disturbed)
+    if (sec.blocked || sec.envTsr < 0 || (sec.directionEsp && sec.tdTrain !== tr.id) || sec.disturbed)
       return { ok: false, detail: '退行后方区段防护/故障', train: -1, code: 'ROUTE_CONFLICT' };
   }
   // Every historical link transition still has the same detected point position.

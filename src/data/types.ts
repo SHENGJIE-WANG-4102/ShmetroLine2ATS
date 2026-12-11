@@ -484,11 +484,23 @@ export interface OfficialHeadway {
     ][];
 }
 
+/** A westbound first/last column of a line with several westbound destinations (Y 形：往虹桥火车站 / 往航中路).
+ * The published value is the arrival at the destination station itself. */
+export interface FirstLastWestColumn {
+    /** row field it is read from */
+    key: 'W' | 'W2' | 'W3';
+    /** destination station id (the published value at it is an arrival) */
+    destination: string;
+    /** table header, e.g. 'last→航中路' */
+    label: string;
+}
 export interface FirstLastData {
   FIRST_LAST: FirstLastRow[];
   HQ_LATE_RUN: FixedRun | null;
   FIXED_LATE_TRAINS: FixedRun[];
   OFFICIAL_HEADWAYS: Record<'weekday' | 'weekend', OfficialHeadway[]>;
+  /** westbound columns the line publishes; unset: one column, trips ending at station 0 */
+  WEST_COLUMNS?: FirstLastWestColumn[];
 }
 export interface OtherLastTrain {
     station: string;

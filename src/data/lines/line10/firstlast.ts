@@ -1,17 +1,17 @@
 import type { FirstLastData, FirstLastRow, FixedRun, OfficialHeadway } from '../../types';
 
 /** 官方首末班与运行间隔：reference/line10/official-timetable.md（上海地铁官网 2026-12-11 抓取）。
- * 每站一行：E=往基隆路，W=往虹桥火车站，W2=往航中路（支线站与主线站都有）。
- * 终点站该方向为到达时刻；本站方向不存在时留空。 */
+ * 每站一行：E=往基隆路，W=往虹桥火车站，W2=往航中路。虹桥火车站—上海动物园只有虹桥火车站方向，
+ * W2 留空；龙溪路及以东两个西端方向都有车。终点站该方向为到达时刻；本站方向不存在时留空。 */
 const T: [string, string, string, string, string, string, string, string][] = [
   // 车站, firstE, firstW, lastE, lastW, lastG, firstW2, lastW2
   ['航中路', '05:30', '', '22:25', '', '', '06:26', '23:36'],
   ['紫藤路', '05:32', '', '22:27', '', '', '06:23', '23:34'],
   ['龙柏新村', '05:34', '', '22:29', '', '', '06:21', '23:32'],
-  ['虹桥火车站', '05:25', '06:22', '22:30', '23:42', '', '', '23:42'],
-  ['虹桥2号航站楼', '05:26', '06:21', '22:31', '23:41', '', '', '23:41'],
-  ['虹桥1号航站楼', '05:29', '06:18', '22:34', '23:38', '', '', '23:38'],
-  ['上海动物园', '05:32', '06:15', '22:37', '23:35', '', '', '23:35'],
+  ['虹桥火车站', '05:25', '06:22', '22:30', '23:42', '', '', ''],
+  ['虹桥2号航站楼', '05:26', '06:21', '22:31', '23:41', '', '', ''],
+  ['虹桥1号航站楼', '05:29', '06:18', '22:34', '23:38', '', '', ''],
+  ['上海动物园', '05:32', '06:15', '22:37', '23:35', '', '', ''],
   ['龙溪路', '05:34', '06:13', '22:39', '23:33', '', '06:18', '23:28'],
   ['水城路', '05:36', '06:11', '22:42', '23:31', '', '06:16', '23:26'],
   ['伊犁路', '05:38', '06:08', '22:44', '23:29', '', '06:13', '23:24'],
@@ -93,13 +93,14 @@ const EXT_STATIONS = ['HQT', 'HQ2', 'HQ1', 'DWY', 'LXL', 'SCL', 'YLL', 'SYL', 'H
   'XTD', 'LXM', 'YY', 'NJDL', 'TTL', 'SCBL', 'HLL', 'YDXC', 'SPL', 'TJDX', 'GQL', 'WJC', 'JWTC', 'SML', 'YGL', 'XJWC'];
 // 时刻避开常规末班车通过新江湾城的 ~22:45 网格（14–15 分，官方口径），末班 00:00 不动。
 const EXT_TIMES = [22 * 3600 + 47 * 60, 23 * 3600 + 2 * 60, 23 * 3600 + 17 * 60, 23 * 3600 + 32 * 60, 23 * 3600 + 47 * 60, 24 * 3600];
+// 沿途各站都办客：alight 只列"下客不办上客"的车站，这里为空；站站停由 board 覆盖。
 const WEEKEND_EXT_DN: FixedRun = {
   from: 'HQT', to: 'XJWC', departures: EXT_TIMES,
-  board: EXT_STATIONS, alight: EXT_STATIONS, depotFrom: 'GCL', depotTo: 'GCL', days: ['weekend'],
+  board: EXT_STATIONS, alight: [], depotFrom: 'GCL', depotTo: 'GCL', days: ['weekend'],
 };
 const WEEKEND_EXT_UP: FixedRun = {
   from: 'XJWC', to: 'HQT', departures: EXT_TIMES,
-  board: [...EXT_STATIONS].reverse(), alight: [...EXT_STATIONS].reverse(), depotFrom: 'GCL', depotTo: 'GCL', days: ['weekend'],
+  board: [...EXT_STATIONS].reverse(), alight: [], depotFrom: 'GCL', depotTo: 'GCL', days: ['weekend'],
 };
 
 export const LINE10_FIRST_LAST: FirstLastData = {
@@ -107,4 +108,9 @@ export const LINE10_FIRST_LAST: FirstLastData = {
   HQ_LATE_RUN: null,
   FIXED_LATE_TRAINS: [WEEKDAY_LATE, WEEKEND_EXT_DN, WEEKEND_EXT_UP],
   OFFICIAL_HEADWAYS: { weekday: WEEKDAY, weekend: WEEKEND },
+  // Y 形两个西端：主线往虹桥火车站（虹桥火车站以西没有航中路方向的车），支线往航中路。
+  WEST_COLUMNS: [
+    { key: 'W', destination: 'HQT', label: 'last→虹桥火车站' },
+    { key: 'W2', destination: 'HZL', label: 'last→航中路' },
+  ],
 };
