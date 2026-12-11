@@ -244,7 +244,8 @@ describe('Line 10 Alstom blue DMI', () => {
   expect(dwellLabels).toContain('停站状态');
   expect(dwellLabels).toContain('发车信息');
   expect(dwellLabels).toContain('发车顺序');
-  expect(dwellLabels).toContain('25 s');
+  expect(dwellLabels).toContain('25');
+  expect(dwellLabels).not.toContain('25 s');
   expect(dwellLabels).not.toContain('天潼路站');
 
   // 计时结束后发车信息显示两条杠

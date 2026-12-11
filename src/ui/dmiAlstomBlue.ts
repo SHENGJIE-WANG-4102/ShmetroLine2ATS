@@ -349,7 +349,7 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
     if (hold) {
       txt('扣车', depX + smW / 2, smY + 40, 18, C.red, true, 'center', smW - 6);
     } else if (dwellRem > 0) {
-      txt(`${dwellRem} s`, depX + smW / 2, smY + 41, 19, C.ink, true, 'center', smW - 6);
+      txt(String(dwellRem), depX + smW / 2, smY + 42, 22, C.ink, true, 'center', smW - 6);
     } else {
       txt('—  —', depX + smW / 2, smY + 40, 17, C.ink, true, 'center', smW - 6);
     }
@@ -371,19 +371,19 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
       drawArrow(ordX + 6, smY + 33, ordX + 25, C.doorOpen, '#2f7a3e');
       drawArrow(ordX + 72, smY + 33, ordX + 53, C.doorOpen, '#2f7a3e');
     } else {
-      // 车门/屏蔽门均已关闭，显示向前发车绿箭头
-      const ay = smY + 33;
+      // 车门/屏蔽门均已关闭，显示向前（向上）发车绿箭头
+      const ax = ordX + ordW / 2;
       c.fillStyle = C.doorOpen;
       c.strokeStyle = '#2f7a3e';
       c.lineWidth = 1.4;
       c.beginPath();
-      c.moveTo(ordX + 14, ay - 7);
-      c.lineTo(ordX + 44, ay - 7);
-      c.lineTo(ordX + 44, ay - 15);
-      c.lineTo(ordX + 65, ay);
-      c.lineTo(ordX + 44, ay + 15);
-      c.lineTo(ordX + 44, ay + 7);
-      c.lineTo(ordX + 14, ay + 7);
+      c.moveTo(ax, smY + 10);
+      c.lineTo(ax + 15, smY + 29);
+      c.lineTo(ax + 7, smY + 29);
+      c.lineTo(ax + 7, smY + 56);
+      c.lineTo(ax - 7, smY + 56);
+      c.lineTo(ax - 7, smY + 29);
+      c.lineTo(ax - 15, smY + 29);
       c.closePath();
       c.fill();
       c.stroke();
