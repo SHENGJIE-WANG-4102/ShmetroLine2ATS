@@ -28,6 +28,7 @@ import { originStandAt } from '../calibration';
 import { OPERATIONS, STATIONS, LINE_INFO } from '../../data/current';
 import { ahead, chainAhead } from '../topology';
 import { matchPool, takeCar, type PoolRule } from './pool';
+import { reconnectTurnbacks } from './turnbackResolve';
 import { createMoves, THROUGH_MIN, dutyDebugOn, dutyDebug, setTrace, getTrace, T, fmt, type Car, type Want, type Yard, type LeadBooking, type RunOn } from './moves';
 
 export { dutyDebug };
@@ -224,6 +225,22 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       result.unmet.splice(result.unmet.indexOf(want), 1);
     }
     standbyRelay(T, result, turnAllowed);
+    // D285: re-match the station's leftovers once (turnbackResolve.ts). The pool spends the
+    // most recently ready car on the earliest departure; a car that expires sooner may take
+    // it instead, freeing the later one for a departure the pool left unmet. Only who turns
+    // where changes: no departure time, headway or route is touched. A hot standby's place
+    // has already taken its slot above.
+    const rejoined = reconnectTurnbacks(result.spare, result.unmet, {
+      minWait: (car, want) => car.trip.dir === want.trip.dir ? throughMin(T, car.trip.dir, arr(car.trip)) : turnNeed(T, want.trip),
+      maxWait: (car, want) => car.trip.dir === want.trip.dir ? THROUGH_WAIT : waitLimit(T, true, arr(car.trip)),
+      admit: (car, want) => turnAllowed(car.trip, want.trip),
+    });
+    for (const { car, want } of rejoined.pairs) {
+      if (car.trip.dir !== want.trip.dir && !reserve(T, arr(car.trip), want.at)) continue;
+      link(car.trip, want.trip);
+      result.spare.splice(result.spare.indexOf(car), 1);
+      result.unmet.splice(result.unmet.indexOf(want), 1);
+    }
     if (dutyDebugOn()) {
       const why = (a: GenTrip, d: GenTrip) => {
         const wait = dep(d) - arr(a);

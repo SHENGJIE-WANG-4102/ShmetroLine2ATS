@@ -4,7 +4,7 @@ import { plannedDwell } from './calibration';
 import type { Plan, Task, Trip } from './model';
 import { walkRouteToBerth } from './routePath';
 import { buildRouteTable, type RouteTable } from './routeTable';
-import { departureBerthAfterReverse, dwellFactorAt, effectiveEnd, effectiveStops, hotStandbyPlaces, minTurn, platformBerth } from './timetable';
+import { departureBerthAfterReverse, dwellFactorAt, effectiveEnd, effectiveStops, hotStandbyPlaces, minTurn, platformBerth, turnbackPolicy } from './timetable';
 import { reversedBerthPoint, safeWaitingPoint, turnbackLeadBerth, type Dir, type RouteStep, type Topology, type TrackPoint } from './topology';
 
 type Path = { link: number; from: number; to: number }[];
@@ -78,8 +78,15 @@ export function plannedWaitBerth(topo: Topology, arrival: Trip, departure: Trip,
   const turning = arrival.dir !== departure.dir;
   const arrivalEnd = effectiveEnd(arrival);
   // a hot or stored spare stands at its own place (OPERATIONS.hotStandby), platform face or not
+  const stand = (() => {
+    const first = effectiveStops(departure)[0], last = effectiveStops(arrival).at(-1);
+    return first && last ? first.dep - last.arr : undefined;
+  })();
+  // D285: the station's operating policy may admit a long stand at its platform
+  const admission = arrivalEnd === undefined ? undefined : turnbackPolicy(arrivalEnd, arrival.dir);
   const platformAllowed = arrivalEnd !== undefined && ((OPERATIONS.longWaitPlatformStations ?? []).includes(STATIONS[arrivalEnd]?.id)
-    || !!arrival.standby && hotStandbyPlaces(topo).some(place => place.station === arrivalEnd));
+    || !!arrival.standby && hotStandbyPlaces(topo).some(place => place.station === arrivalEnd)
+    || admission?.normalUse === true && admission.maxStandS !== undefined && stand !== undefined && stand <= admission.maxStandS + 1e-6);
   const approach = effectiveStops(arrival).slice(0, -1).reverse().find(s => s.stop);
   const ordered = preferred !== undefined && candidates.includes(preferred)
     ? [preferred, ...candidates.filter(b => b !== preferred)] : [...candidates];

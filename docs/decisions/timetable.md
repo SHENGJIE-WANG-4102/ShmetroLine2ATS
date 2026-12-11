@@ -815,3 +815,19 @@ D139/D155 的两处超差（静安寺西行首班 +138 s、机场末班终到 +8
 - **公共文件**：`src/sim/timetable.ts`（上行流记录上一班参照发车，入口平衡一处守卫）。
 - **别的线路**：2、10、11、14 号线两日型 `validate-plan` 与各自决定条目的现基线一致（2 号线 696/560 趟、10 号线 728/743 趟、11 号线 697/470 趟、14 号线 431/298 趟，均 0 error；14 号线工作日仍为既有 2 条热备警告）。
 - **结果**：15 号线工作日 409 趟 / 车队 39 / 0 issue，双休日 334 趟 / 车队 28 / 0 issue。
+
+## D285 排图器 P0：折返运营准入叠加、稳态发车相位与 TW、局部折返重连（2026-12-12）
+
+- **决定**（均在现有主干上叠加，不重写 `layoutService`/`planDuties`/`pool`/`moves`）：
+  - **折返运营准入 `TurnbackPolicy`**（`src/data/types.ts`）：只声明运营准入（`station`、`fromDir`、`normalUse`、`allowedModes?`、`passengerPolicy?`、`standCapacity?`、`maxStandS?`、`evidence`），股道与进路仍由配线拓扑推导。`turnbackAt` 对 `normalUse: false` 返回不可折返；`lineEndStand` 取 `min(policy.maxStandS, 间隔规则)`；`moves.waitLimit` 对到达方向取 `maxStandS`；`longWaitPlaces` 用 `standCapacity` 只收紧物理股道数；`plannedWaitBerth` 在 `maxStandS` 内准入站台长候。无配置时逐字走原逻辑。另声明 `RouteCatalog` 最小类型（本轮不填 C 级应急交路）。10 号线数据只登记新江湾城中间线一条（`standCapacity: 1`、`maxStandS: 1500`，证据 C）；航中路站前折返不进长候，沿用既有数据说明。
+  - **稳态发车相位**（`src/sim/duty/phaseOpt.ts`）：`layoutService` 铺设上行稳态波时，按实际区段标尺评两端折返余量，在 ±半个间隔内搜索使端站无效长候/踢车最少、并避开站台长候与单长候位的相位。官方首班不动的波把相位差放到下一格（`pendingUpShift`）；**数据锚定的波（`service.peaks[模板][方向]`，如 14 号线双休日实测 7 分钟网格）不平移**。TW 过渡窗：基准方向 `(0.5·I, 1.0·I)`、被调方向 `(0.5·I, 1.5·I)`，`I` 取切换前后两时段中间隔较大者。普通单交路时段仍走 D173 的整格平衡（含 D283 的入口守卫），行为不变。
+  - **局部折返重连**（`src/sim/duty/turnbackResolve.ts`）：站内池匹配、热备接力之后、回库之前，对同站剩余的 spare 车与 unmet 发车按「先到期先用」重配一次（每班取可到达且 `ready+maxWait` 最早的车），只改谁接哪班，不改发车时刻、间隔与交路；提交时重新占位，失败则保留原状。池的 `latest` 顺序不变。
+  - **平台长候站等待上限**：`longWaitPlatformStations` 上的车（2 号线广兰路、10 号线新江湾城、11 号线南翔、15 号线古浪路）等自己的发车可到 `MAX_LAYOVER`，不再按中间站 `INTERMEDIATE_WAIT` 截断。
+- **依据**：任务单 `work/prompt-planner-upgrade-p0.md`（审计 `work/roster-audit-2026-12-12.md`）；11 号线双休日嘉定北 14 分钟长候+单长候位踢车的现场见该审计。
+- **公共文件**：`src/data/types.ts`、`src/sim/timetable.ts`、`src/sim/duty/phaseOpt.ts`（新）、`src/sim/duty/turnbackResolve.ts`（新）、`src/sim/duty/planner.ts`、`src/sim/duty/moves.ts`、`src/sim/plannedWaitBerth.ts`、`scripts/plan-quality.ts`（新）、`tests/planner-p0.test.ts`（新）；线路数据 `src/data/lines/line10/line10.ts`。
+- **结果（10 张图 `validate-plan` 全 0 error、无取消）**：
+  - 11 号线双休日：86 表/48 峰/1.79 → **48 表/45 峰/1.07**；同库 ±15m 边进边出 40/84 (48%) → **4/46 (9%)**；同站 30m 踢车 36 → **1**；rev1 6→4、rev2 39→3。工作日与改前逐项一致（141/79/1.78、31/139、26）。
+  - 2/10/14/15 号线两日型 `plan-quality` 与改前逐项一致；2/10/11/14/15 号线 `firstlast` 输出与改前逐字一致；高德不合格格数不变（2 号线工作日 9、双休日 29；14 号线工作日 38；10/11/15 号线无高德原始数据）。
+  - `npx tsc --noEmit`、`check-rules: clean`、定向 vitest（`test-line`、`line10-timetable`、`line11`、`line15-phase1`、新增 `planner-p0`）全过；新增单测 12 条覆盖相位搜索、TW 边界与 U/D 重连规则。
+- **未达标（现场与原因）**：10 号线两日型同库率仍 62%/43%，15 号线工作日仍 28%，2 号线 19:57–20:50 仍有 5 个单趟跨场运用。现场证据：15 号线 4 个 52 分钟「短命」表（如 表031 出元江路 07:23 → 2009 双柏路→古浪路 → 0021 古浪路→锦秋路 → 回陈太路 08:18）是**早高峰方向不均衡下的跨场调车**：古浪路的中间线只有一个长候位（`longWaitPlaces` = 1），北行小交路到站车多于南行发车，多余车必须回北场；这些运用是带客的调车，不是空转。10 号线 7 列 27 站空转是 `simulation.ts` 的 `depotTransfers`（既有【假设】数据，港城路库存 36/36，早高峰需 7 列以上，故清晨必须边进边出换车）。2 号线的 5 个单趟是晚峰后两场夜间库存的净交换（3 东 2 西）。要把这些数字降下来，需要改的是**车底夜间/峰间库存分配或服务交路**（用户决定级），不是排图器再放宽站台占用——给航中路/古浪路站台加长候会产生 `STABLE_CONFLICT`（已实测：航中路站台长候 17 条错误、新江湾城 61 条），即物理上站不住。
+- **状态**：部分取代 D173（稳态波的整格平衡改为相位搜索；平峰单交路仍用 D173，D283 的入口守卫保留在 D173 路径内）；D203 的泊位计数不变。

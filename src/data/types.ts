@@ -1,6 +1,38 @@
 import type { SimulationData } from './simulation';
 import type { LineUiData, PisStyle } from './ui';
-import type { DayType } from '../sim/model';
+import type { DayType, TrackDir } from '../sim/model';
+
+/** Operational admission of a physical turnback (D285). The topology data owns the
+ * tracks, switches and routes; this overlay only records what operations allow on
+ * them, so a second data source of the same wires is avoided. */
+export interface TurnbackPolicy {
+    /** station id */
+    station: string;
+    /** arriving direction this policy speaks for */
+    fromDir: TrackDir;
+    /** a normal passenger turn; false = temporary or emergency use only */
+    normalUse: boolean;
+    /** where passengers are handled during the turn */
+    passengerPolicy?: 'board' | 'alight-only' | 'none';
+    /** cars that may stand at this station's turnback at once; a queue waiting on the
+     * platform counts against the same places */
+    standCapacity?: number;
+    /** longest stand from arrival to departure admitted here (s) */
+    maxStandS?: number;
+    evidence: 'A' | 'B' | 'C';
+}
+/** Minimal operational route catalogue (D285). The physical routes stay in the
+ * topology; this records which of them operations admit, with the evidence grade
+ * (A: official, B: field/layout-derived, C: hypothesis). Emergency candidates are
+ * declared but not filled this round. */
+export interface RouteCatalogEntry {
+    station: string;
+    fromDir: TrackDir;
+    toDir: TrackDir;
+    use: 'normal' | 'temporary' | 'emergency';
+    evidence: 'A' | 'B' | 'C';
+}
+export interface RouteCatalog { entries: readonly RouteCatalogEntry[] }
 
 /** Shared schemas. Values and per-line evidence live under data/lines/. */
 export interface SourceRef {
@@ -300,6 +332,11 @@ export interface CoreLineData {
     rearTurnback?: { entryRunS: number; changeEndsS: number; exitRunS: number };
     /** Station IDs where long turnback waits remain at the platform. */
     longWaitPlatformStations?: readonly string[];
+    /** Operational admission overlay on the physical turnbacks (D285); absent keeps
+     * the existing platform and capacity rules. */
+    turnbackPolicies?: readonly TurnbackPolicy[];
+    /** Minimal operational route catalogue (D285); physical routes stay in the topology. */
+    routeCatalog?: RouteCatalog;
     platformTurnClear: Record<string, number>;
     /** Minimum dwell when a revenue trip ends and its passengers are cleared (清客), planning and runtime alike; absent = passenger exchange only. */
     terminalClearS?: number;

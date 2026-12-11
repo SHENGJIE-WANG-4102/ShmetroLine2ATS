@@ -233,6 +233,11 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   minTurnback: { HQT: 150, HZL: 180, JLL: 150, LXL: 240, XJWC: 150, JWTC: 150 }, // 【假设】UTO 全自动折返最小 150 s（站后/中间线），航中路站前 180 s
   originStandS: 240, // 【假设】始发站平峰在站台候车，不算长候班；航中路支线 9–10 分间隔，换端后在站台候 6–7 分钟是常态
   longWaitPlatformStations: ['XJWC'], // 新江湾城折返线是站台面，终到换端车在站台候发；航中路站前折返的单岛两面要留给前后两列车，过长候班不行
+  // D285：折返运营准入。新江湾城中间线站台只有一条，长候班同时只能一列；航中路站前折返的单岛
+  // 两面要留给前后两列车，不设长候（见 longWaitPlatformStations 说明）。
+  turnbackPolicies: [
+    { station: 'XJWC', fromDir: 'DN', normalUse: true, standCapacity: 1, maxStandS: 1500, evidence: 'C' },
+  ],
   platformTurnClear: {},
   // 回段：吴中路接支线（入口龙柏新村），港城路接主线东段（入口高桥西）。
   depotReturns: [

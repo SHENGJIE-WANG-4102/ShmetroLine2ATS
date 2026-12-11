@@ -16,7 +16,7 @@ import {
   addTo, buildStops, carryingStops, passesOpenStation, connectionSafe, depotLeadLink, depotStartTime,
   dwellFactorAt, entryStation, exitStation, frontTurnClear, inboundWindow, inOuterAlternation, reversingEntry, PORTAL_APPROACH,
   minTurn, outboundWindow, overnightPlaces, storageArrivalBerth, terminalCapacity, terminalOverflows,
-  tailOrderClear, turnbackAt, DepIndex, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CARRY_MOVES, OPENING, CORE_W, CORE_E,
+  tailOrderClear, turnbackAt, turnbackPolicy, DepIndex, MAX_LAYOVER, THROUGH_WAIT, MIN_HEADWAY, CARRY_MOVES, OPENING, CORE_W, CORE_E,
   TEMPLATES, periodAt, openingAnchors, DEPOT_ENTRY_CLEAR, depotMoves, terminalOccupancy, portalUsable, INTERMEDIATE_WAIT,
   noDepotReturnBefore, officialIntervalAt, lineEndStand as lineEndStandAt, leadMoveConflict, type LeadMove, depotIndex, platformBerth,
 } from '../timetable';
@@ -129,12 +129,23 @@ export function createMoves(ctx: PlanContext, trips: GenTrip[], periods: Period[
   /** longest stand of a car arriving at `st` at `at` (`car`: its trip; none: a move fitted here) before it
    * runs on or turns. An added train turns at an intermediate station, own tracks or not, within D47's
    * limit (applyOverlay turnWait, validatePlan LAYOVER_LONG). */
-  const waitLimit = (st: number, turn: boolean, at: number, car?: GenTrip) => !turn ? THROUGH_WAIT
-    : lineEnd(st) ? Math.max(lineEndStand(st, at), OPERATIONS.lineEndLayover?.[STATIONS[st].id] ?? 0)
+  // a station whose platform stands are admitted for long waits (a middle-track terminal such as
+  // a short-route end) holds a car like a line end does, not like a bare intermediate station
+  const platformStand = (st: number) => (OPERATIONS.longWaitPlatformStations ?? []).includes(STATIONS[st]?.id);
+  const waitLimit = (st: number, turn: boolean, at: number, car?: GenTrip) => {
+    if (!turn) return THROUGH_WAIT;
+    if (lineEnd(st)) return Math.max(lineEndStand(st, at), OPERATIONS.lineEndLayover?.[STATIONS[st].id] ?? 0);
+    // D285: the approach's operating policy admits a longer (platform-queued) stand
+    const policy = car ? turnbackPolicy(st, car.dir)?.maxStandS : undefined;
+    if (policy !== undefined) return policy;
+    // a station whose platform stands are admitted holds a car for its departure up to MAX_LAYOVER:
+    // the place is the station's own, and the next same-direction departure may be a whole interval away
+    if (platformStand(st) && !addedTrip(car)) return Math.max(MAX_LAYOVER, lineEndStand(st, at));
     // a car brought to an intermediate station's own turnback tracks for a departure (`car` unset) waits there for its
     // slot, up to MAX_LAYOVER: a peak stream leaves no gap to run it in just before (D210)
-    : ownTracks(st) && !addedTrip(car) ? (car ? lineEndStand(st, at) : Math.max(MAX_LAYOVER, lineEndStand(st, at)))
-    : minTurn(st) + Math.max(INTERMEDIATE_WAIT, OPERATIONS.longStand?.[STATIONS[st].id] ?? 0);
+    if (ownTracks(st) && !addedTrip(car)) return car ? lineEndStand(st, at) : Math.max(MAX_LAYOVER, lineEndStand(st, at));
+    return minTurn(st) + Math.max(INTERMEDIATE_WAIT, OPERATIONS.longStand?.[STATIONS[st].id] ?? 0);
+  };
   const openers = openingAnchors(services);
   const index = new DepIndex(services);
   /** last service departure per station and direction */

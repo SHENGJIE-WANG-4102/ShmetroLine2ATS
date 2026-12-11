@@ -21,6 +21,7 @@ import { FIRST_LAST, OFFICIAL_HEADWAYS } from '../data/current';
 import type { ClockBand } from '../data/simulation';
 import { plannedWaiting } from './plannedWaiting';
 import {  plannedWaitLong, plannedWaitBerth } from './plannedWaitBerth';
+import { bestPhaseShift, inTransitionWindow } from './duty/phaseOpt';
 import { planDuties, type DutyInput } from './duty/planner';
 import { overlayDuties } from './duty/overlay';
 
@@ -118,6 +119,22 @@ export const MAX_PRESENT = stationTable(SIMULATION.timetable.terminals.maxPresen
 export function terminalCapacity(topo: Topology, station: number): number {
   // one train per turnback track: a middle track's two facing berths are one place (D203)
   return TERMINAL_CAP[station] ?? (new Set(topo.stations[station].turnbackBerths.map(id => topo.berths[id].link)).size || 1);
+}
+/** The operational turnback policy of `station` for a train arriving `arrDir` (D285). */
+export function turnbackPolicy(station: number, arrDir: TrackDir) {
+  return OPERATIONS.turnbackPolicies?.find(p => p.station === STATIONS[station]?.id && p.fromDir === arrDir);
+}
+/** Cars the station's policies admit standing at once; undefined without policies. */
+function policyCapacity(station: number): number | undefined {
+  const values = OPERATIONS.turnbackPolicies?.filter(p => p.station === STATIONS[station]?.id && p.normalUse && p.standCapacity !== undefined)
+    .map(p => p.standCapacity!);
+  return values?.length ? values.reduce((a, b) => a + b, 0) : undefined;
+}
+/** Longest stand a normal policy at the station admits (s); Infinity without one. */
+function policyStand(station: number): number {
+  const values = OPERATIONS.turnbackPolicies?.filter(p => p.station === STATIONS[station]?.id && p.normalUse && p.maxStandS !== undefined)
+    .map(p => p.maxStandS!);
+  return values?.length ? Math.max(...values) : Infinity;
 }
 /** longest a train may wait at a terminal between trips (s) */
 export const MAX_LAYOVER = 1500;
@@ -217,7 +234,8 @@ export function lineEndStand(dayType: DayType, st: number, arrival: number, leav
   const local = i > 0 ? leaving[i] - leaving[i - 1] : undefined;
   const official = officialEndInterval(dayType, st, arrival);
   const stand = Math.min(MAX_LAYOVER, minTurn(st) + Math.max(official ?? 0, local ?? (official === undefined ? MAX_LAYOVER : 0)));
-  return arrival < standUntil ? Math.max(stand, standUntil - arrival) : stand;
+  // D285: the station's operating policy may admit less than the interval rule
+  return Math.min(policyStand(st), arrival < standUntil ? Math.max(stand, standUntil - arrival) : stand);
 }
 /** FIFO turns at line end `st`: each arrival (sorted times) is ready LINE_END_TURN_SLACK after its minimum
  * turn and stands at most lineEndStand, no more cars standing than the end's `capacity` (the latest
@@ -889,29 +907,92 @@ export function layoutService(ctx: PlanContext) {
   }
   for (const spec of lateTermini) if (!spec.used)
     issues.push({ severity: 'error', code: 'UNASSIGNED', t: spec.arr, text: `末班终到 ${STATIONS[spec.to].name}：没有匹配的末班班次（到站钟点 ±120 s）` });
-  // D173: a steady single-route period sets the westbound grid's phase
-  // against the eastbound one, so that neither line end keeps a car waiting
-  // much beyond its turnback. Only the relative phase moves: the period's
-  // headway and the published first and last trains are unchanged.
-  /** Waiting beyond the turnback at the worse line end of a whole-route
-   * westbound train in reference slot `slot`, against the eastbound trips. */
-  const upWaiting = (slot: number) => {
+  // D173/D285: a steady wave's westbound grid is set against the eastbound one
+  // so that neither direction's terminal turns wait much beyond the turn
+  // (duty/phaseOpt.ts). Only the relative phase moves: the wave's headway and
+  // the published first and last trains are unchanged.
+  /** the waiting beyond the minimum turn at one end: a comfortable wait scores
+   * best, a knife-edge connection (a dwell second eats it) scores as badly as a
+   * long stand, and a departure no car reaches scores as a yard pull-out. A
+   * long stand has to wait off the platform unless the station is a declared
+   * exception (plannedWaitBerth): on a front turn that leaves the car nowhere
+   * safe, so the pool rejects it — here it weighs as much as a kick. Where only
+   * one long-wait place exists (a tail track across a depot lead), the next car
+   * is blocked, so a long stand weighs heavily there too. */
+  const phaseWait = (slack: number, canTurn: boolean, st: number, arrDir: TrackDir) => {
+    if (!canTurn) return 1800;
+    const miss = slack - 90;
+    const normal = OPERATIONS.originStandS ?? 0;
+    const long = slack > normal + 1e-6;
+    const turn = turnbackAt(topo, st, arrDir);
+    const platformLong = long && turn?.kind === 'front'
+      && !(OPERATIONS.longWaitPlatformStations ?? []).includes(STATIONS[st].id);
+    const weight = !long ? 0 : platformLong ? 20000
+      : longWaitPlaces(topo, st) <= 1 ? 3600 : longWaitPlaces(topo, st) < terminalCapacity(topo, st) ? 400 : 0;
+    return miss * miss + (slack < 45 ? (45 - slack) ** 2 : 0) + weight;
+  };
+  /** the turn at both ends of a whole-route UP trip laid out at reference `slot`:
+   * the car reaching `to`, and the DN car at `from` this departure uses */
+  const upWaitingAt = (from: number, to: number, slot: number) => {
+    if (!stationPath(from, to).includes(UP_REF)) return 0;
+    const up = atReference('UP', from, to, UP_REF, slot);
+    // (a car arriving at `to` or leaving `from` only pairs with the opposite
+    // stream when the running order puts the stations on one way)
+    const arr = up.at(-1)!.arr, west = arr + minTurn(to);
+    const wNext = trips.filter(r => r.dir === 'DN' && r.from === to && r.stops[0].dep >= west)
+      .map(r => r.stops[0].dep).sort((a, b) => a - b)[0];
+    const dep = up[0].dep, east = dep - minTurn(from);
+    const ePrev = trips.filter(r => r.dir === 'DN' && r.to === from && r.stops.at(-1)!.arr <= east)
+      .map(r => r.stops.at(-1)!.arr).sort((a, b) => b - a)[0];
+    const ws = wNext === undefined ? Infinity : wNext - west, es = ePrev === undefined ? Infinity : east - ePrev;
+    return phaseWait(ws, wNext !== undefined && ws <= MAX_LAYOVER, to, 'UP')
+      + phaseWait(es, ePrev !== undefined && es <= MAX_LAYOVER, from, 'DN');
+  };
+  /** the route of a pattern slot, westbound: [origin, destination] */
+  const upRouteOf = (kind: string): [number, number] | undefined => {
+    const route = namedRoute(kind) ?? SIMULATION.timetable.terminals.trunk?.map(stationIndex);
+    return route ? [route[1], route[0]] : undefined;
+  };
+  /** D173: the waiting beyond the turnback at the worse line end of a whole-route
+   * westbound train in reference slot `slot`, against the eastbound trips (a plain
+   * period with one pattern: its whole grid is shifted by the least of these). */
+  const plainUpWaiting = (slot: number) => {
     const up = atReference('UP', E, W, UP_REF, slot);
     const west = up.at(-1)!.arr + minTurn(W), east = up[0].dep - minTurn(E);
     const w = Math.min(...trips.filter(r => r.dir === 'DN' && r.from === W && r.stops[0].dep >= west).map(r => r.stops[0].dep - west));
     const e = Math.min(...trips.filter(r => r.dir === 'DN' && r.to === E && r.stops.at(-1)!.arr <= east).map(r => east - r.stops.at(-1)!.arr));
     return Math.max(w, e);
   };
-  /** The shift within half a headway that waits least over `slots`. */
+  /** the shift within half a headway that waits least over `slots` (D173). */
   const leastWaitingShift = (slots: number[], h: number) => {
     let best = 0, score = Infinity;
     for (let shift = -h / 2; shift < h / 2; shift += 5) {
-      const total = slots.reduce((sum, slot) => sum + upWaiting(slot + shift), 0);
+      const total = slots.reduce((sum, slot) => sum + plainUpWaiting(slot + shift), 0);
       if (total < score - 1e-6) { score = total; best = shift; }
     }
     return best;
   };
-  const balancedUpSlot = (t: number, h: number) => t + leastWaitingShift([t, t + h, t + 2 * h], h);
+  /** the phase score of starting the wave at reference `slot`: one trip of
+   * every pattern slot, each at its own place on the shifted grid */
+  const upWaiting = (center: number, shift: number) => {
+    const slot = center + shift;
+    const p = streamAt(slot, 'UP'), tpl = TEMPLATES[p.template], h = headwayAt(slot, 'UP');
+    // the wave's pattern position is its grid position: a phase shift moves the
+    // clock, not the slot the wave is in
+    const idx = Math.round((center - p.from - (tpl.openingAlternation ? upPhase : 0)) / peakHw(p, 'UP')) + (tpl.phase?.UP ?? 0);
+    const seen = new Set<string>();
+    let cost = 0;
+    for (let k = 0; k < tpl.pattern.length; k++) {
+      const kind = tpl.pattern[k];
+      if (seen.has(kind)) continue;
+      seen.add(kind);
+      const route = upRouteOf(kind);
+      if (!route) continue;
+      const n = ((k - idx) % tpl.pattern.length + tpl.pattern.length) % tpl.pattern.length;
+      cost += upWaitingAt(route[0], route[1], slot + n * h);
+    }
+    return cost;
+  };
 
   // ---- UP stream (reference: 广兰路 departure)
   {
@@ -937,6 +1018,15 @@ export function layoutService(ctx: PlanContext) {
       return tr;
     };
     let t = service.openingUp?.at ?? firstThrough;
+    /** the phase change a steady wave takes after its published first train (TW) */
+    let pendingUpShift = 0;
+    /** the current steady wave's phase against its period grid (s) */
+    let upGridShift = 0;
+    const nextUp = (at: number) => {
+      let next = nextSlot(at, 'UP');
+      if (pendingUpShift) { next += pendingUpShift; pendingUpShift = 0; }
+      return next;
+    };
     for (let guard = 0; guard < 2000; guard++) {
       if (t >= lastReference.UP - .001) break;
       let p = streamAt(t, 'UP');
@@ -944,23 +1034,47 @@ export function layoutService(ctx: PlanContext) {
       const entering = p.label !== lastPeriod;
       if (entering) {
         if (!tpl.continuePattern) idx = tpl.phase?.UP ?? 0;
+        upGridShift = 0;
         lastPeriod = p.label;
       }
-      // Balanced once on entering: moving the phase again mid-period would
-      // open one wide interval. (An explicit directional override is a wave
-      // given in the data.)
+      // D285: a steady wave's grid phase is chosen against the opposite
+      // direction's terminal turns (duty/phaseOpt.ts). A published first
+      // departure stays: the wave takes its phase in the transition window
+      // after it (TW), one gap between half and 1.5 headways — the phased
+      // direction is the non-base one, whose window allows the wider bound.
       const h = headwayAt(t, 'UP');
-      if (entering && !tpl.peak && tpl.pattern.length === 1 && p.headwayTo === undefined && !('dir' in p)
-        && p.from >= firstThrough && p.to <= lastReference.UP && p.to - p.from >= 3600 && p.to - t >= 3 * h) {
-        // Balancing moves the period's whole grid by up to half a headway either way. A grid
-        // phase is only defined modulo the headway, so when balancing lands within the minimum
-        // separation of the previous period's last departure (15 号线早高峰末班与平峰首班曾
-        // 倒挂 14 s), take the same phase one headway later instead (D283).
-        t = balancedUpSlot(t, h);
+      // (a wave whose start the data anchors — an observed grid, a declared peak clock — is not
+      // ours to move: the anchor is the decision, its phase included)
+      if (entering && p.steady && p.headwayTo === undefined && !('dir' in p) && !tpl.continuePattern && !tpl.phase
+        && service.peaks[p.template]?.['UP'] === undefined
+        && p.to <= lastReference.UP && p.to - t >= 3 * h) {
+        const anchored = t < firstThrough + h / 2;
+        const center = anchored ? t + h : t;
+        // TW: the shifted wave's first gap stays inside (0.5·I, 1.5·I) after the departure
+        // before it — the published first train when anchored, the previous period's last slot
+        // otherwise — so a period switch leaves no hard-cut residue or short-lived duty (D285)
+        const before = anchored ? t : lastUpRef;
+        const prior = anchored ? h : headwayAt(before, 'UP');
+        const best = center + bestPhaseShift({ half: h / 2 }, shift =>
+          inTransitionWindow(center + shift - before, h, false, prior) ? upWaiting(center, shift) : Infinity);
+        upGridShift = best - center;
+        if (anchored) pendingUpShift = best - (t + h);
+        else {
+          t = best;
+          if (t < lastUpRef + MIN_HEADWAY - 1e-6) t += h;
+          p = streamAt(t, 'UP'); tpl = TEMPLATES[p.template];
+        }
+      } else if (entering && !p.steady && !tpl.peak && p.headwayTo === undefined && !('dir' in p) && !tpl.continuePattern && !tpl.phase
+        && tpl.pattern.length === 1 && p.from >= firstThrough && p.to <= lastReference.UP && p.to - p.from >= 3600 && p.to - t >= 3 * h) {
+        // D173 stays for a plain period with one pattern (its grid is balanced as a whole): a
+        // grid phase is defined modulo the headway, and a balanced slot within the minimum
+        // separation of the previous period's last departure takes the same phase one headway
+        // later instead (D283; 15 号线早高峰末班与平峰首班曾倒挂 14 s).
+        t += leastWaitingShift([t, t + h, t + 2 * h], h);
         if (t < lastUpRef + MIN_HEADWAY - 1e-6) t += h;
         p = streamAt(t, 'UP'); tpl = TEMPLATES[p.template];
       }
-      if (p.steady) idx = Math.round((t - p.from - (tpl.openingAlternation ? upPhase : 0)) / peakHw(p, 'UP')) + (tpl.phase?.UP ?? 0);
+      if (p.steady) idx = Math.round((t - upGridShift - p.from - (tpl.openingAlternation ? upPhase : 0)) / peakHw(p, 'UP')) + (tpl.phase?.UP ?? 0);
       let kind = tpl.pattern[idx % tpl.pattern.length] as 'big' | 'small' | 'late';
       if (tpl.openingAlternation && t < peaks[0].from) {
         // Anchor the outer 5-minute grid to the official airport first train.
@@ -970,12 +1084,12 @@ export function layoutService(ctx: PlanContext) {
       if (kind === 'big' && atReference('UP', E, W, UP_REF, t)[0].dep < OPERATIONS.firstEastTerminusDep - .01) kind = 'small';
       // The explicit 06:00 airport train occupies its full path. During
       // morning build-up do not insert another departure within 90 seconds.
-      if (Math.abs(t - firstThrough) < 120) { idx++; t = nextSlot(t, 'UP'); continue; }
+      if (Math.abs(t - firstThrough) < 120) { idx++; t = nextUp(t); continue; }
       let route = namedRoute(kind);
-      if (route && otherWayOnly(kind, 'UP')) { idx++; t = nextSlot(t, 'UP'); continue; }
+      if (route && otherWayOnly(kind, 'UP')) { idx++; t = nextUp(t); continue; }
       const upFrom = route?.[1] ?? -1;
       let routeStops = route && upRouteStops(upFrom, route[0], t);
-      if (route && !routeStops) { idx++; t = nextSlot(t, 'UP'); continue; }
+      if (route && !routeStops) { idx++; t = nextUp(t); continue; }
       if (route && !routeOpen('UP', route, routeStops!)) { route = undefined; routeStops = undefined; kind = 'big'; }
       if (route) {
         if (!precedesLast('UP', routeStops!)) break;
@@ -1008,7 +1122,7 @@ export function layoutService(ctx: PlanContext) {
         }
       }
       idx++;
-      t = nextSlot(t, 'UP');
+      t = nextUp(t);
     }
     lastAnchors.push(addTrip('UP', 'big', E, W, lastCurves.UP, true));
     for (const run of lastRuns) if (run.dir === 'UP') addTrip('UP', 'big', run.from, run.to, run.stops, true);
@@ -2728,6 +2842,8 @@ export type Turnback = { kind: 'rear'; berths: number[] } | { kind: 'front'; arr
  * track beside the platforms (D203), which takes only empty moves the duty planner turns there on
  * purpose; nothing else (short turns, dispatcher turnbacks, homing) chooses it. */
 export function turnbackAt(topo: Topology, station: number, arrDir: TrackDir, beside = false): Turnback | null {
+  // D285: a turning movement operations do not admit in normal service is not one here
+  if (turnbackPolicy(station, arrDir)?.normalUse === false) return null;
   const s = topo.stations[station];
   // A middle-track platform (广兰路) has a throat to both mains at each end: a
   // train arriving the other way stops on it heading its own way and changes
@@ -3298,10 +3414,16 @@ function longWaitPlaces(topo: Topology, st: number): number {
   // (a station that turns only on platform tracks, e.g. a middle track beside two platforms, holds
   // its long waits there: no more at once than such tracks)
   const all = topo.stations[st].turnbackBerths, sidings = all.filter(b => topo.berths[b].kind !== 'platform');
-  if (!sidings.length) return all.length || Infinity;
-  const tracks = sidings;
-  const safe = tracks.filter(b => safeWaitingPoint(topo, b, LINE_INFO.trainLength, { turnbackLead: turnbackLeadBerth(topo, b) }));
-  return safe.length < tracks.length ? safe.length : Infinity;
+  const base = (() => {
+    if (!sidings.length) return all.length || Infinity;
+    const tracks = sidings;
+    const safe = tracks.filter(b => safeWaitingPoint(topo, b, LINE_INFO.trainLength, { turnbackLead: turnbackLeadBerth(topo, b) }));
+    return safe.length < tracks.length ? safe.length : Infinity;
+  })();
+  // D285: a station's operating policy may admit fewer stands than its tracks (a platform face
+  // shared by every turn of a direction holds one long stand at a time)
+  const admitted = policyCapacity(st);
+  return admitted === undefined ? base : base === Infinity ? admitted : Math.min(base, admitted);
 }
 
 export function terminalOverflows(topo: Topology, st: number, list: { from: number; to: number }[], first = false): { t: number; cur: number; cap: number }[] {
