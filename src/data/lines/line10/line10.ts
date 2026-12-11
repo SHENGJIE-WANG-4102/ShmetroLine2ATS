@@ -164,7 +164,7 @@ const crossovers: CrossoverDef[] = [
   // 虹桥1号—上海动物园间两正线为上下层立体交叉换位（配线图 X_shanghai_zoo），无渡线。
   { station: 32, offset: 190, kind: '\\' }, // 双江路站东单渡线
   { station: 33, offset: 190, kind: 'X' },  // 高桥西站东（停车场出入段线接轨处）
-  { station: 36, offset: 220, kind: 'X' },  // 基隆路站东（两尾轨之间）
+  // 基隆路站东交叉渡线已由 tails[station=36, scissors=true] 生成，不重复建渡线
 ];
 const depots: DepotDef[] = [
   { id: 'WZL', name: '吴中路定修段', short: '吴中路', station: 2, stablingTracks: 7, capacity: 40, exitTime: 240,

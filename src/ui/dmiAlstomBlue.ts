@@ -13,6 +13,7 @@
 import type { DmiData, DmiMsg, TrainSnap } from '../sim/model';
 import { FONT_CN, fmtTime } from './theme';
 import { formatDrivingMode } from './drivingMode';
+import { departureCue } from './departCue';
 
 const CW = 760, CH = 640;
 const FONT = `Arial, "Helvetica Neue", Helvetica, ${FONT_CN}`;
@@ -89,7 +90,10 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
   const td = d?.trainDoor ?? (t.doors || t.doorSide ? 'open' : 'closed');
   const doorOpen = td === 'open' || td === 'opening' || td === 'closing' || t.doors || !!t.doorSide;
   const psd = d?.psd ?? 'none';
-  const atStation = t.v < 0.1 || doorOpen || (psd !== 'none' && psd !== 'closed') || (d?.stopWin != null && d.stopWin !== 'none');
+  // 与 2 号线 / 15 号线对齐：仅静止且在站台时切到 5 格停站视图，运行中（即使 stopWin==='ahead'）和区间停车都只显示运行态
+  const stopped = t.v < 0.05;
+  const atPlatform = psd !== 'none' || doorOpen || d?.stopWin === 'aligned' || d?.stopWin === 'short' || d?.stopWin === 'over';
+  const atStation = stopped && atPlatform;
 
   // ---- 顶栏（列车号 / 列车任务 / 中间大号速度 / 日期时间 / 终点站 / 下一站）
   txt(`列车号：${t.vehicle || '----'}`, 14, 30, 15, C.ink, true);
@@ -271,8 +275,8 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
     const sx = 342, dy = 200, dh = 114;
     strokeBox(sx, dy, 80, dh, undefined, psd === 'fault' ? C.red : C.border, 1.6);
     txt('站台屏蔽门', sx + 40, dy + 22, 13.5, psd === 'fault' ? C.red : C.ink, false, 'center', 74);
-    const psdOpen = psd === 'open' || psd === 'opening';
-    const psdClosing = psd === 'closing';
+    const psdOpen = (psd === 'open' || psd === 'opening') && (d?.doorsDone ?? false);
+    const psdClosing = psd === 'closing' && (d?.doorsDone ?? false);
     const psdFill = psd === 'fault' ? '#ffd9d9' : psd === 'bypass' ? '#fff0b3' : '#96b8d8';
     const psdEdge = psd === 'fault' ? C.red : '#3c6288';
     const psdGap = psdOpen || psdClosing ? 12 : 4;
@@ -343,9 +347,8 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
     txt('发车信息', depX + smW / 2, smY - 6, 12, C.ink, false, 'center', smW + 8);
     strokeBox(depX, smY, smW, smH, undefined, C.border, 1.5);
     const hold = t.hold || !!d?.stationHold || !!d?.turnHold;
-    const dwellRem = d && d.dep >= 0 && now < d.dep
-      ? Math.ceil(d.dep - now)
-      : (t.dwellLeft > 0 ? Math.ceil(t.dwellLeft) : 0);
+    // 与 2 号线 / 15 号线对齐：仅车门开好后显示倒计时，计时结束显示两条杠
+    const dwellRem = d?.doorsDone && d.dep >= 0 && now < d.dep ? Math.ceil(d.dep - now) : 0;
     if (hold) {
       txt('扣车', depX + smW / 2, smY + 40, 18, C.red, true, 'center', smW - 6);
     } else if (dwellRem > 0) {
@@ -354,11 +357,11 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
       txt('—  —', depX + smW / 2, smY + 40, 17, C.ink, true, 'center', smW - 6);
     }
 
-    // 5. 发车顺序（位于「后备模式/CBTC模式」框正上方：开门向外双箭头 → 关门外侧向内双箭头 → 关毕向前大绿箭头）
+    // 5. 发车顺序（位于「后备模式/CBTC模式」框正上方：开门向外双箭头 → 关门外侧向内双箭头 → 满足 departureCue 显示向前大绿箭头）
     const ordX = 660, ordW = 78;
     txt('发车顺序', ordX + ordW / 2, smY - 6, 12, C.ink, false, 'center', ordW + 8);
     strokeBox(ordX, smY, ordW, smH, undefined, C.border, 1.5);
-    const seqClosing = td === 'closing' || t.doorClosing || psdClosing;
+    const seqClosing = td === 'closing' || t.doorClosing || psd === 'closing';
     const seqOpen = (td === 'open' || td === 'opening' || psdOpen || (doorOpen && !seqClosing)) && !seqClosing;
     if (seqOpen) {
       strokeBox(ordX + 20, smY + 14, 15, 38, '#9cbcd9', '#3c6288', 1.2);
@@ -370,8 +373,8 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
       strokeBox(ordX + 41, smY + 14, 13, 38, '#9cbcd9', '#3c6288', 1.2);
       drawArrow(ordX + 6, smY + 33, ordX + 25, C.doorOpen, '#2f7a3e');
       drawArrow(ordX + 72, smY + 33, ordX + 53, C.doorOpen, '#2f7a3e');
-    } else {
-      // 车门/屏蔽门均已关闭，显示向前（向上）发车绿箭头
+    } else if (departureCue(t, d, now)) {
+      // 满足发车条件（与 2 号线 departureCue 一致），显示向前（向上）发车绿箭头
       const ax = ordX + ordW / 2;
       c.fillStyle = C.doorOpen;
       c.strokeStyle = '#2f7a3e';
@@ -387,6 +390,10 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
       c.closePath();
       c.fill();
       c.stroke();
+    } else {
+      // 门已关但尚未满足发车条件（扣车/红灯/待开门）：仅显闭合门扇，不亮发车箭头
+      strokeBox(ordX + 24, smY + 14, 14, 38, '#9cbcd9', '#3c6288', 1.2);
+      strokeBox(ordX + 40, smY + 14, 14, 38, '#9cbcd9', '#3c6288', 1.2);
     }
 
     // 右下方：后备模式/CBTC 模式 + [CBTC]

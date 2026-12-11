@@ -237,7 +237,7 @@ describe('Line 10 Alstom blue DMI', () => {
 
   const dwell = mockCtx();
   drawAlstomBlue(dwell.c, snap({ v: 0, mode: 'CM', doors: true, doorSide: 'L', phase: 'dwell' }),
-   dmiData({ targetDistance: 0, psd: 'open', trainDoor: 'open', dep: 44375, stopWin: 'aligned', next: '天潼路站' }), 44350);
+   dmiData({ targetDistance: 0, psd: 'open', trainDoor: 'open', doorsDone: true, dep: 44375, stopWin: 'aligned', next: '天潼路站' }), 44350);
   const dwellLabels = dwell.texts.map(t => t.s);
   expect(dwellLabels).toContain('站台屏蔽门');
   expect(dwellLabels).toContain('车门');
@@ -248,10 +248,27 @@ describe('Line 10 Alstom blue DMI', () => {
   expect(dwellLabels).not.toContain('25 s');
   expect(dwellLabels).not.toContain('天潼路站');
 
+  // 运行中即便距下一站 < 600 m（stopWin === 'ahead'），也不得提前切入停站 5 格视图
+  const approaching = mockCtx();
+  drawAlstomBlue(approaching.c, snap({ v: 72 / 3.6, mode: 'CM', phase: 'run' }),
+   dmiData({ targetDistance: 501, psd: 'none', trainDoor: 'closed', stopWin: 'ahead', dep: 44418, next: '国帆路' }), 44350);
+  const approachingLabels = approaching.texts.map(t => t.s);
+  expect(approachingLabels).not.toContain('站台屏蔽门');
+  expect(approachingLabels).not.toContain('停站状态');
+  expect(approachingLabels).not.toContain('发车信息');
+  expect(approachingLabels).not.toContain('发车顺序');
+  expect(approachingLabels).toContain('车门');
+
+  // 区间静止（非站台，psd === 'none' 且 stopWin === 'ahead'）同样保持运行态
+  const tunnelStop = mockCtx();
+  drawAlstomBlue(tunnelStop.c, snap({ v: 0, mode: 'CM', phase: 'run' }),
+   dmiData({ targetDistance: 120, psd: 'none', trainDoor: 'closed', stopWin: 'ahead', next: '国帆路' }), 44350);
+  expect(tunnelStop.texts.map(t => t.s)).not.toContain('站台屏蔽门');
+
   // 计时结束后发车信息显示两条杠
   const dwellDone = mockCtx();
   drawAlstomBlue(dwellDone.c, snap({ v: 0, mode: 'CM', doors: false, phase: 'dwell', dwellLeft: 0 }),
-   dmiData({ targetDistance: 0, psd: 'closed', trainDoor: 'closed', dep: 44350, stopWin: 'aligned', next: '天潼路站' }), 44350);
+   dmiData({ targetDistance: 0, psd: 'closed', trainDoor: 'closed', doorsDone: true, dep: 44350, stopWin: 'aligned', next: '天潼路站' }), 44350);
   expect(dwellDone.texts.map(t => t.s)).toContain('—  —');
  });
 
