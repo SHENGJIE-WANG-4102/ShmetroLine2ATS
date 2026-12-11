@@ -1,4 +1,4 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,beforeAll,afterAll,vi} from 'vitest';
 import {Sim} from '../src/sim/engine';
 import {computeDmi,dmiTick} from '../src/sim/dmi';
 import {STATIONS} from '../src/data/current';
@@ -155,6 +155,113 @@ describe('Line 2 photographed cab content',()=>{
   t.hold=true;t.dwellUntil+=9;expect(computeDmi(s,t.id)!.departureBoard).toMatchObject({at:t.dwellUntil,held:true});
   t.phase='run';t.tasks=[];t.departureDisplay={stop,at:t.dwellUntil,remaining:0,side:'L'};
   expect(computeDmi(s,t.id)).toMatchObject({dep:t.dwellUntil,departureBoard:{at:t.dwellUntil}});
+ });
+});
+
+describe('Line 10 Alstom blue DMI', () => {
+ let drawAlstomBlue: typeof import('../src/ui/dmiAlstomBlue').drawAlstomBlue;
+ let alstomAlarmAt: typeof import('../src/ui/dmiAlstomBlue').alstomAlarmAt;
+ beforeAll(async () => {
+  vi.stubEnv('ATS_LINE', '10');
+  vi.resetModules();
+  ({ drawAlstomBlue, alstomAlarmAt } = await import('../src/ui/dmiAlstomBlue'));
+ });
+ afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+ });
+
+ function mockCtx() {
+  const texts: { s: string; x: number; y: number }[] = [];
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const c = {
+   fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left', textBaseline: 'alphabetic', lineCap: 'butt',
+   createLinearGradient: () => grad,
+   fillRect: noop, strokeRect: noop, beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop,
+   quadraticCurveTo: noop, arc: noop, fill: noop, stroke: noop,
+   fillText: (s: string, x: number, y: number) => { texts.push({ s, x, y }); },
+  } as unknown as CanvasRenderingContext2D;
+  return { c, texts };
+ }
+
+ function snap(over: Record<string, unknown> = {}) {
+  return {
+   id: 1, dto: '', vehicle: '1029', svc: '1036', trip: '1036', tripId: 1,
+   vehicleNote: '', dest: '虹桥火车站', link: 0, off: 0, dir: 1, body: [],
+   v: 0, level: 'CBTC', comm: true, mode: 'CM', eb: false, ebCause: '',
+   phase: 'run', tbStage: 'none', depotStage: 'none', delay: 0, load: 0.3,
+   hold: false, failed: false, doors: false, doorClosing: false, doorSide: '',
+   doorsAwait: false, platSide: 'L', inService: true, hot: false, chain: 0,
+   maReason: '', maDist: 500, vPermit: 80 / 3.6, nextSig: 1, task: '', kind: '',
+   rm: false, vTarget: 80 / 3.6, runStartedAt: 0, tgtV: 80 / 3.6, tgtD: 400,
+   tgtReason: '', grade: 0, slip: '', stopDist: 0, a: 0, manual: false,
+   notch: 0, dwellLeft: 0, nextStation: 1, ebReason: '', halt: null,
+   stopErr: NaN, drv: null, len: 140,
+   ...over,
+  } as unknown as Parameters<typeof drawAlstomBlue>[1];
+ }
+
+ function dmiData(over: Record<string, unknown> = {}) {
+  return {
+   targetSpeed: 80 / 3.6, targetDistance: 400, speedWarning: false,
+   train: 1, trainNo: 'T1036', vehicleType: '10A01', dest: '虹桥火车站',
+   next: '天潼路站',
+   log: [
+    { t: 44340, k: 'info', m: 'CM/AM模式可用' },
+    { t: 44320, k: 'alarm', m: '紧急制动：超速' },
+   ],
+   dep: -1, dwellTotal: 0, avail: { mode: 'DTO', level: 'CBTC' },
+   psd: 'none', trainDoor: 'closed', doorsDone: false, turnHold: false,
+   startReady: false, manualReady: false, stopErr: null, stopWin: 'none',
+   vEbi: 85 / 3.6, maDist: 500, date: '2026/09/01',
+   ...over,
+  } as unknown as NonNullable<Parameters<typeof drawAlstomBlue>[2]>;
+ }
+
+ it('switches between minimal running layout and 5-box dwelling layout', () => {
+  const run = mockCtx();
+  drawAlstomBlue(run.c, snap({ v: 42 / 3.6, mode: 'CM' }), dmiData({ targetDistance: 97 }), 43020);
+  const runLabels = run.texts.map(t => t.s);
+  expect(runLabels).toContain('车门');
+  expect(runLabels).toContain('天潼路站');
+  expect(runLabels).not.toContain('站台屏蔽门');
+  expect(runLabels).not.toContain('停站状态');
+  expect(runLabels).not.toContain('发车信息');
+  expect(runLabels).not.toContain('发车顺序');
+
+  const dwell = mockCtx();
+  drawAlstomBlue(dwell.c, snap({ v: 0, mode: 'CM', doors: true, doorSide: 'L', phase: 'dwell' }),
+   dmiData({ targetDistance: 0, psd: 'open', trainDoor: 'open', doorsDone: true, stopWin: 'aligned', next: '天潼路站' }), 44350);
+  const dwellLabels = dwell.texts.map(t => t.s);
+  expect(dwellLabels).toContain('站台屏蔽门');
+  expect(dwellLabels).toContain('车门');
+  expect(dwellLabels).toContain('停站状态');
+  expect(dwellLabels).toContain('发车信息');
+  expect(dwellLabels).toContain('发车顺序');
+  expect(dwellLabels).not.toContain('天潼路站');
+ });
+
+ it('renders mode slots without F/A/M placeholders and hits alarm rows via alstomAlarmAt', () => {
+  for (const [mode, slotMark, badge] of [
+   ['CM', null, 'CM'],
+   ['AM', 'A', 'ATO'],
+   ['DTO', 'FAM', 'FAM'],
+   ['RM', 'RM', 'RM'],
+  ] as const) {
+   const { c, texts } = mockCtx();
+   drawAlstomBlue(c, snap({ v: 60 / 3.6, mode }), dmiData(), 45000);
+   const gridTexts = texts.filter(t => t.x >= 148 && t.x <= 286 && t.y >= 428 && t.y <= 510).map(t => t.s);
+   expect(gridTexts).not.toContain('F');
+   expect(gridTexts).not.toContain('M');
+   if (slotMark) expect(gridTexts).toContain(slotMark);
+   else expect(gridTexts).toEqual([]);
+   expect(texts.some(t => t.s === badge && t.y > 590)).toBe(true);
+  }
+  const d = dmiData();
+  expect(alstomAlarmAt(d, 400, 405)?.m).toBe('CM/AM模式可用');
+  expect(alstomAlarmAt(d, 400, 430)?.m).toBe('紧急制动：超速');
+  expect(alstomAlarmAt(d, 100, 405)).toBeUndefined();
  });
 });
 
