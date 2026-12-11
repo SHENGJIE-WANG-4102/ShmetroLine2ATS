@@ -12,7 +12,8 @@ const templates: Record<string, Template> = {
   morning: { id: 'morning', name: '工作日早高峰', desc: '全程/真新新村—蓝天路1:1；中段下行3分、上行3分20秒', pattern: ['big','small'], headway: PEAK_HEADWAYS.morning.DN, directionalHeadway: PEAK_HEADWAYS.morning, peak: true },
   offpeak: { id: 'offpeak', name: '工作日平峰', desc: '全程8分30秒，官方表及歇浦路实拍', pattern: ['big'], headway: HEADWAYS.offPeak },
   evening: { id: 'evening', name: '工作日晚高峰', desc: '全程/小交路1:1；中段4分、外段8分', pattern: ['big','small'], headway: PEAK_HEADWAYS.evening.DN, directionalHeadway: PEAK_HEADWAYS.evening, peak: true },
-  weekend: { id: 'weekend', name: '双休日日间', desc: '全程7分，无小交路', pattern: ['big'], headway: HEADWAYS.weekend },
+  // 双休日 7 分网格是表定实测网格（firstlast.ts 的 07:00–21:00 区间），相位不动。
+  weekend: { id: 'weekend', name: '双休日日间', desc: '全程7分，无小交路', pattern: ['big'], headway: HEADWAYS.weekend, lockPhase: true },
   closing: { id: 'closing', name: '夜间过渡', desc: '全程车，至末班逐渐放疏【假设】', pattern: ['big'], headway: 600 },
 };
 const dayPeriods: Record<'weekday'|'weekend', Period[]> = {

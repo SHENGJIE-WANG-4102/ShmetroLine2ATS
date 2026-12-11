@@ -34,8 +34,10 @@ if (!process.argv.includes('--one')) {
   const lines = args.includes('--line') ? [args[args.indexOf('--line') + 1]] : LINES;
   const days = args.includes('--day') ? [args[args.indexOf('--day') + 1] as (typeof DAYS)[number]] : DAYS;
   const rows: string[] = [];
+  // Re-run this script once per line group under the same runner that started it
+  // (tsx passes its loader through execArgv; nothing has to be installed locally).
   for (const line of lines) for (const day of days) {
-    const child = spawnSync(`npx --no-install tsx "${process.argv[1]}" --one --line ${line} --day ${day}`, { encoding: 'utf8', shell: true });
+    const child = spawnSync(process.execPath, [...process.execArgv, process.argv[1], '--one', '--line', line, '--day', day], { encoding: 'utf8' });
     const text = (child.stdout ?? '') + (child.stderr ?? '');
     const row = text.split(/\r?\n/).find(l => l.startsWith('JSON '));
     if (child.status !== 0 || !row) {

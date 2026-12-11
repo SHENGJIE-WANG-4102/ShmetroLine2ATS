@@ -40,6 +40,9 @@ export interface Template {
   openingAlternation?: boolean;
   phase?: Partial<Record<TrackDir, number>>;
   continuePattern?: boolean;
+  /** The wave's phase is measured data (a grid read off a published or observed
+   * timetable); the planner leaves it alone instead of choosing a turn-friendly one. */
+  lockPhase?: boolean;
 }
 
 export const TEMPLATES: Record<string, Template> = SIMULATION.timetable.templates;
@@ -978,8 +981,11 @@ export function layoutService(ctx: PlanContext) {
     const slot = center + shift;
     const p = streamAt(slot, 'UP'), tpl = TEMPLATES[p.template], h = headwayAt(slot, 'UP');
     // the wave's pattern position is its grid position: a phase shift moves the
-    // clock, not the slot the wave is in
-    const idx = Math.round((center - p.from - (tpl.openingAlternation ? upPhase : 0)) / peakHw(p, 'UP')) + (tpl.phase?.UP ?? 0);
+    // clock, not the slot the wave is in (a non-steady wave keeps the pattern
+    // position it enters the period with)
+    const idx = p.steady
+      ? Math.round((center - p.from - (tpl.openingAlternation ? upPhase : 0)) / peakHw(p, 'UP')) + (tpl.phase?.UP ?? 0)
+      : tpl.phase?.UP ?? 0;
     const seen = new Set<string>();
     let cost = 0;
     for (let k = 0; k < tpl.pattern.length; k++) {
@@ -1037,16 +1043,18 @@ export function layoutService(ctx: PlanContext) {
         upGridShift = 0;
         lastPeriod = p.label;
       }
-      // D285: a steady wave's grid phase is chosen against the opposite
-      // direction's terminal turns (duty/phaseOpt.ts). A published first
-      // departure stays: the wave takes its phase in the transition window
-      // after it (TW), one gap between half and 1.5 headways — the phased
-      // direction is the non-base one, whose window allows the wider bound.
+      // D285: a steady wave's grid phase is chosen against the opposite direction's
+      // terminal turns (duty/phaseOpt.ts). A recorded peak clock (service.peaks) is only
+      // the wave's start, not a measured phase, so it takes part; a wave whose grid IS
+      // measured data (lockPhase) keeps its phase. A published first departure stays: the
+      // wave takes its phase in the transition window after it (TW), one gap between half
+      // and 1.5 headways — the phased direction is the non-base one, whose window allows
+      // the wider bound. A plain period with one pattern and no fixed grid is D173's
+      // case below; a non-steady multi-slot period keeps its phase (the projection reads
+      // a steady grid's pattern position, which such a period does not have).
       const h = headwayAt(t, 'UP');
-      // (a wave whose start the data anchors — an observed grid, a declared peak clock — is not
-      // ours to move: the anchor is the decision, its phase included)
       if (entering && p.steady && p.headwayTo === undefined && !('dir' in p) && !tpl.continuePattern && !tpl.phase
-        && service.peaks[p.template]?.['UP'] === undefined
+        && !tpl.lockPhase
         && p.to <= lastReference.UP && p.to - t >= 3 * h) {
         const anchored = t < firstThrough + h / 2;
         const center = anchored ? t + h : t;

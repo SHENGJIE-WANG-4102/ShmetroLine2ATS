@@ -33,6 +33,11 @@ import { createMoves, THROUGH_MIN, dutyDebugOn, dutyDebug, setTrace, getTrace, T
 
 export { dutyDebug };
 
+/** How far beyond its normal turn work a window re-join may hold a car (s, D285):
+ * a repair of the pool's pairing may shorten a stand but not invent a strategic
+ * one — long stands belong to the diagram's declared long-wait places. */
+const REJOIN_EXTRA_STAND = 600;
+
 /** Inputs prepared by buildPlan: service drafts and the links drafted for
  * fixed late runs and intermediate standbys. */
 export interface DutyInput {
@@ -225,21 +230,66 @@ export function planDuties(input: DutyInput): { blocks: Block[]; issues: PlanIss
       result.unmet.splice(result.unmet.indexOf(want), 1);
     }
     standbyRelay(T, result, turnAllowed);
-    // D285: re-match the station's leftovers once (turnbackResolve.ts). The pool spends the
-    // most recently ready car on the earliest departure; a car that expires sooner may take
-    // it instead, freeing the later one for a departure the pool left unmet. Only who turns
-    // where changes: no departure time, headway or route is touched. A hot standby's place
-    // has already taken its slot above.
-    const rejoined = reconnectTurnbacks(result.spare, result.unmet, {
-      minWait: (car, want) => car.trip.dir === want.trip.dir ? throughMin(T, car.trip.dir, arr(car.trip)) : turnNeed(T, want.trip),
-      maxWait: (car, want) => car.trip.dir === want.trip.dir ? THROUGH_WAIT : waitLimit(T, true, arr(car.trip)),
-      admit: (car, want) => turnAllowed(car.trip, want.trip),
-    });
-    for (const { car, want } of rejoined.pairs) {
-      if (car.trip.dir !== want.trip.dir && !reserve(T, arr(car.trip), want.at)) continue;
-      link(car.trip, want.trip);
-      result.spare.splice(result.spare.indexOf(car), 1);
-      result.unmet.splice(result.unmet.indexOf(want), 1);
+    // D285: local U/D re-join per station window (turnbackResolve.ts). The pool spends the
+    // most recently ready car on the earliest departure; where that strands an earlier car —
+    // it goes home while a yard has to feed a departure left unmet — the window's departures
+    // are matched again from scratch, those the pool already paired inside it included,
+    // earliest-expiry car first. The re-match is committed only if it connects strictly more
+    // departures (one car fewer goes home and one yard pull-out fewer); otherwise the pool's
+    // pairs stand. A re-join may only shorten a stand the pool left: a car is not given a
+    // strategic hold beyond its normal turn work plus REJOIN_EXTRA_STAND (long stands belong
+    // to the diagram's declared long-wait places, and turning a car into a mid-day reserve
+    // makes the stock flow later duties cannot undo). No departure time, headway or route
+    // changes, and a hot standby's place has already taken its slot above.
+    const rules = {
+      minWait: (car: Car, want: Want) => car.trip.dir === want.trip.dir ? throughMin(T, car.trip.dir, arr(car.trip)) : turnNeed(T, want.trip),
+      maxWait: (car: Car, want: Want) => car.trip.dir === want.trip.dir ? THROUGH_WAIT
+        : Math.min(waitLimit(T, true, arr(car.trip)), turnNeed(T, want.trip) + REJOIN_EXTRA_STAND),
+      admit: (car: Car, want: Want) => turnAllowed(car.trip, want.trip),
+    };
+    const wantById = new Map(wants.map(w => [w.id, w]));
+    for (const seed of [...result.unmet].sort((a, b) => a.at - b.at)) {
+      const from = seed.at - 1500, to = seed.at + 1500;
+      const inWindow = (w: Want) => w.at >= from && w.at <= to;
+      const windowWants = [
+        ...result.unmet.filter(inWindow),
+        ...[...result.pairs.keys()].map(id => wantById.get(id)).filter((w): w is Want => !!w && inWindow(w)),
+      ];
+      const oldPairs = [...result.pairs].filter(([id]) => { const w = wantById.get(id); return !!w && inWindow(w!); });
+      if (!windowWants.length) continue;
+      const windowCars = [...oldPairs.map(([, car]) => car), ...result.spare.filter(c => arr(c.trip) <= to)];
+      // the old window holds have to give way while the re-match is fitted; restored on rollback
+      const turns = (id: number, car: Car) => car.trip.dir !== trips[id].dir;
+      const oldTurns = oldPairs.filter(([id, car]) => turns(id, car));
+      for (const [id, car] of oldTurns) release(T, arr(car.trip), dep(trips[id]));
+      const restore = () => { for (const [id, car] of oldTurns) reserve(T, arr(car.trip), dep(trips[id])); };
+      const match = reconnectTurnbacks(windowCars, windowWants, rules);
+      if (match.pairs.length <= oldPairs.length) { restore(); continue; }
+      const applied: { car: Car; want: Want }[] = [];
+      for (const pair of match.pairs) {
+        if (pair.car.trip.dir !== pair.want.trip.dir && !reserve(T, arr(pair.car.trip), pair.want.at)) continue;
+        applied.push(pair);
+      }
+      if (applied.length <= oldPairs.length) {
+        // the places cannot hold the re-match: put the pool's pairs back untouched
+        for (const pair of applied) if (turns(pair.want.id, pair.car)) release(T, arr(pair.car.trip), pair.want.at);
+        restore();
+        continue;
+      }
+      // clear the pool's links in this window, then write the re-match
+      for (const [id, car] of oldPairs) {
+        if (car.trip.next === id) car.trip.next = undefined;
+        if (trips[id].prev === car.trip.id) trips[id].prev = undefined;
+      }
+      for (const { car, want } of applied) { link(car.trip, want.trip); result.pairs.set(want.id, car); }
+      const oldIds = new Set(oldPairs.map(([id]) => id));
+      for (const id of oldIds) if (!result.pairs.get(id)) result.pairs.delete(id);
+      const used = new Set(applied.map(p => p.car));
+      for (const { car } of applied) { const i = result.spare.indexOf(car); if (i >= 0) result.spare.splice(i, 1); }
+      for (const [, car] of oldPairs) if (!used.has(car) && !result.spare.includes(car)) result.spare.push(car);
+      const pairedWants = new Set(applied.map(p => p.want.id));
+      result.unmet = result.unmet.filter(w => !pairedWants.has(w.id));
+      for (const want of windowWants) if (oldIds.has(want.id) && !pairedWants.has(want.id)) result.unmet.push(want);
     }
     if (dutyDebugOn()) {
       const why = (a: GenTrip, d: GenTrip) => {
