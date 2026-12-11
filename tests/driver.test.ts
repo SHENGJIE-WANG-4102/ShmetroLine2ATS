@@ -513,8 +513,11 @@ describe('driver controls and physical enable',()=>{
  });
  it('spends the diagram running budget in the section, retaining the precision braking curve',()=>{
   const plan=sectionPlan(1000,0,100,80/3.6);expect(plan.cutoff).toBeLessThanOrEqual(80/3.6);
-  // D173 fixed ATO steps: never late, early by less than one step.
-  expect(plan.eta).toBeLessThanOrEqual(100.5);expect(plan.eta).toBeGreaterThan(95);
+  // D173 fixed ATO steps: never late, early by less than one step. With the
+  // measured physics (D249/D256/D257/D264) the 45->50 km/h step at this budget
+  // is worth 6.8 s (45 km/h arrives exactly on 100.0 s, 50 km/h at 93.2 s), so
+  // the early bound is one such step; it was >95 when a step was assumed ~5 s.
+  expect(plan.eta).toBeLessThanOrEqual(100.5);expect(plan.eta).toBeGreaterThan(93);
   expect(plan.completed).toBe(true);expect(plan.coastValid).toBe(true);
   expect(sectionCruise(1000,0,20,80/3.6)).toBe(80/3.6);
   expect(sectionCruise(20,10,50,80/3.6)).toBe(80/3.6);
@@ -534,7 +537,9 @@ describe('driver controls and physical enable',()=>{
   // D173 soft stop: the final release already approaches the platform slowly,
   // so the 50 km/h platform cap costs less: 122.2 s. D249 measured traction 0.93 and a 1.25 s
   // final release (faster approach, so the cap costs more again): 130.6 s.
-  expect(capped.dn.reduce((a,b)=>a+b,0)-minimum.dn.reduce((a,b)=>a+b,0)).toBeCloseTo(130.6, 1);
+  // After D251/D256/D257/D264 (coast floor 10 km/h under the section speed, speed-dependent
+  // coast drag, in-band coasting, per-model acceleration from the 12-04 runs): 137.1 s.
+  expect(capped.dn.reduce((a,b)=>a+b,0)-minimum.dn.reduce((a,b)=>a+b,0)).toBeCloseTo(137.1, 1);
   expect(OPERATIONS.platformPassKmh).toBe(45);expect(OPERATIONS.platformStopKmh).toBe(Infinity);
  });
  it('ATO far ahead of time spends only the planned section run; behind a late follower it spends none',()=>{
