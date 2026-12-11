@@ -13,6 +13,7 @@ tests/out
 /public/sounds/line14/
 /public/sounds/line11/
 /public/sounds/line10/
+/public/sounds/line15/
 
 # Python bytecode from scripts/audio
 __pycache__/
