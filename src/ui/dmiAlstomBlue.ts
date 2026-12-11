@@ -4,11 +4,11 @@
  * - 天蓝渐变底 + 顶部列车号/列车任务/大号当前速/日期时间/终点站/下一站（停站开门时下一站留空）；
  * - 横贯屏幕的 6 节编组 A/B 侧门格与 1/2 端切角梯形头罩（关闭深绿，开门浅亮绿，故障红）；
  * - 左侧对数目标距离柱（0/30/100/300/1000 m，0 m 纯白空柱，>0 红色实心液柱）；
- * - 中央 0–120 km/h 表盘（0→vpKmh 绿、vpKmh→120 红，目标速小于许可速时外缘三角标）；
- * - 表盘下方 2 行模式区：第 1 行 3 格正常全空；第 2 行左(RM)/中(CM 监控眼+3绿条)/右(ATO A / FAM)；
+ * - 中央 0–120 km/h 表盘（0→vpKmh 绿、vpKmh→120 红）；
+ * - 表盘下方 2 行模式区：第 1 行 3 格正常全空；第 2 行左(RM)/中(CM 监控眼+3绿条)/右(ATO/FAM 均显示 A)；
  * - 中右区严格区分运行中（仅居中「车门」+ 右侧「CBTC」）与停站（5 格：站台屏蔽门/车门/停站状态/发车信息/发车顺序 + 右下 CBTC）；
- * - 白底中文消息日志框（左侧浅灰底黑箭头方块 [▶]，支持点击告警行确认）；
- * - 通透底栏（无横贯黑线）：左下模式色块（CM 亮绿、ATO/FAM 浅青绿、RM 黄）、网压风压与 6 枚功能图标键。
+ * - 白底中文消息日志框（左侧浅灰底黑箭头方块 [▶]，全行统一深色常规字体，支持点击告警行确认）；
+ * - 通透底栏（无横贯黑线）：左下模式色块（CM 亮绿、ATO/FAM 均显示 ATO 浅青绿、RM 黄）、网压风压与 6 枚功能图标键。
  */
 import type { DmiData, DmiMsg, TrainSnap } from '../sim/model';
 import { FONT_CN, fmtTime } from './theme';
@@ -84,7 +84,6 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
 
   const vKmh = Math.max(0, t.v * 3.6);
   const vpKmh = Math.max(0, Math.min(120, t.vPermit * 3.6));
-  const vtKmh = d ? Math.max(0, Math.min(vpKmh, d.targetSpeed * 3.6)) : vpKmh;
   const over = (!t.eb && vKmh > vpKmh + 0.5) || (t.eb && t.ebCause === 'overspeed');
 
   const td = d?.trainDoor ?? (t.doors || t.doorSide ? 'open' : 'closed');
@@ -218,23 +217,6 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
       txt(String(v), cx + Math.cos(a) * (r - 32), cy + Math.sin(a) * (r - 32) + 5, 16, C.ink, false, 'center');
     }
   }
-  // 目标速度低于许可速度时，圆环外缘画小三角目标速标
-  if (vpKmh > 1 && vtKmh < vpKmh - 1) {
-    const ta = ang(vtKmh);
-    const tipR = r + 7;
-    const baseR = r + 16;
-    const perp = 5.5;
-    c.fillStyle = C.yellow;
-    c.strokeStyle = C.border;
-    c.lineWidth = 1.2;
-    c.beginPath();
-    c.moveTo(cx + Math.cos(ta) * tipR, cy + Math.sin(ta) * tipR);
-    c.lineTo(cx + Math.cos(ta) * baseR + Math.cos(ta - Math.PI / 2) * perp, cy + Math.sin(ta) * baseR + Math.sin(ta - Math.PI / 2) * perp);
-    c.lineTo(cx + Math.cos(ta) * baseR + Math.cos(ta + Math.PI / 2) * perp, cy + Math.sin(ta) * baseR + Math.sin(ta + Math.PI / 2) * perp);
-    c.closePath();
-    c.fill();
-    c.stroke();
-  }
   // 深蓝/红锥形指针
   const va = ang(vKmh);
   c.fillStyle = over || t.eb ? C.red : C.blue;
@@ -276,10 +258,9 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
     for (let i = 0; i < 3; i++) {
       strokeBox(gridX + i * cellW + 1, row2Y + row2H + 5, cellW - 4, 9, t.eb ? C.red : '#78dd65', C.border, 1.1);
     }
-  } else if (t.mode === 'AM') {
+  } else if (t.mode === 'AM' || t.mode === 'DTO') {
+    // 10 号线 Alstom DMI 的 ATO 泛指自动列车运行，不区分自动等级（FAM 与 AM 均显示右槽 A）
     txt('A', gridX + cellW * 2.5, row2Y + 30, 28, C.blue, true, 'center');
-  } else if (t.mode === 'DTO') {
-    txt('FAM', gridX + cellW * 2.5, row2Y + 27, 19, C.blue, true, 'center', cellW - 4);
   } else if (t.mode === 'RM') {
     txt('RM', gridX + cellW * 0.5, row2Y + 27, 21, C.blue, true, 'center', cellW - 4);
   }
@@ -315,35 +296,36 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
     strokeBox(dx + 39 - sep / 2 - 17, dy + 40, 17, 50, dCol, dEdge, 1.4);
     strokeBox(dx + 39 + sep / 2, dy + 40, 17, 50, dCol, dEdge, 1.4);
 
-    // 3. 停站状态（上方小字标题 + 车头侧视图 + 下方三角形对标指示）
+    // 3. 停站状态（上方小字标题 + 车头侧视图 + 与车头前端对齐的三角形对标指示）
     const stX = 514, smY = 200, smW = 66, smH = 66;
+    const noseX = stX + 50;
     txt('停站状态', stX + smW / 2, smY - 6, 12, C.ink, false, 'center', smW + 8);
     strokeBox(stX, smY, smW, smH, undefined, C.border, 1.5);
-    // 列车车头侧视图
+    // 列车车头侧视图（车头最前端位于 noseX）
     c.fillStyle = '#c4cfe0';
     c.strokeStyle = C.border;
     c.lineWidth = 1.3;
     c.beginPath();
-    c.moveTo(stX + 12, smY + 12);
-    c.lineTo(stX + 41, smY + 12);
-    c.quadraticCurveTo(stX + 54, smY + 14, stX + 54, smY + 38);
-    c.lineTo(stX + 12, smY + 38);
+    c.moveTo(stX + 8, smY + 12);
+    c.lineTo(stX + 37, smY + 12);
+    c.quadraticCurveTo(noseX, smY + 14, noseX, smY + 38);
+    c.lineTo(stX + 8, smY + 38);
     c.closePath();
     c.fill();
     c.stroke();
     // 驾驶室侧窗
     c.fillStyle = '#e8f1fa';
     c.beginPath();
-    c.moveTo(stX + 16, smY + 16);
-    c.lineTo(stX + 40, smY + 16);
-    c.lineTo(stX + 46, smY + 26);
-    c.lineTo(stX + 16, smY + 26);
+    c.moveTo(stX + 12, smY + 16);
+    c.lineTo(stX + 36, smY + 16);
+    c.lineTo(stX + 42, smY + 26);
+    c.lineTo(stX + 12, smY + 26);
     c.closePath();
     c.fill();
     c.stroke();
-    // 下方对标三角形
+    // 下方对标三角形（停准时与车头前端 noseX 垂直对齐）
     const sw = d?.stopWin ?? 'none';
-    const triX = sw === 'short' ? stX + 19 : sw === 'over' ? stX + 47 : stX + smW / 2;
+    const triX = sw === 'short' ? noseX + 7 : sw === 'over' ? noseX - 12 : noseX;
     const triCol = sw === 'short' ? C.yellow : sw === 'over' ? C.red : C.ink;
     c.fillStyle = triCol;
     c.strokeStyle = C.border;
@@ -356,33 +338,55 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
     c.fill();
     if (sw === 'short' || sw === 'over') c.stroke();
 
-    // 4. 发车信息（上方小字标题 + 默认 — — / 扣车 / 倒计时）
+    // 4. 发车信息（显示剩余站停时间，计时结束显示两条杠 — —）
     const depX = 586;
     txt('发车信息', depX + smW / 2, smY - 6, 12, C.ink, false, 'center', smW + 8);
     strokeBox(depX, smY, smW, smH, undefined, C.border, 1.5);
     const hold = t.hold || !!d?.stationHold || !!d?.turnHold;
+    const dwellRem = d && d.dep >= 0 && now < d.dep
+      ? Math.ceil(d.dep - now)
+      : (t.dwellLeft > 0 ? Math.ceil(t.dwellLeft) : 0);
     if (hold) {
       txt('扣车', depX + smW / 2, smY + 40, 18, C.red, true, 'center', smW - 6);
-    } else if (d?.doorsDone && d.dep >= 0) {
-      txt(`${Math.max(0, Math.floor(d.dep - now))}s`, depX + smW / 2, smY + 41, 20, C.blue, true, 'center', smW - 6);
-    } else if (d?.startReady) {
-      txt('允许', depX + smW / 2, smY + 40, 17, C.greenDark, true, 'center', smW - 6);
+    } else if (dwellRem > 0) {
+      txt(`${dwellRem} s`, depX + smW / 2, smY + 41, 19, C.ink, true, 'center', smW - 6);
     } else {
       txt('—  —', depX + smW / 2, smY + 40, 17, C.ink, true, 'center', smW - 6);
     }
 
-    // 5. 发车顺序（位于「后备模式/CBTC模式」框正上方）
+    // 5. 发车顺序（位于「后备模式/CBTC模式」框正上方：开门向外双箭头 → 关门外侧向内双箭头 → 关毕向前大绿箭头）
     const ordX = 660, ordW = 78;
     txt('发车顺序', ordX + ordW / 2, smY - 6, 12, C.ink, false, 'center', ordW + 8);
     strokeBox(ordX, smY, ordW, smH, undefined, C.border, 1.5);
-    strokeBox(ordX + 20, smY + 14, 15, 38, '#9cbcd9', '#3c6288', 1.2);
-    strokeBox(ordX + 43, smY + 14, 15, 38, '#9cbcd9', '#3c6288', 1.2);
-    if (doorOpen || psdOpen) {
+    const seqClosing = td === 'closing' || t.doorClosing || psdClosing;
+    const seqOpen = (td === 'open' || td === 'opening' || psdOpen || (doorOpen && !seqClosing)) && !seqClosing;
+    if (seqOpen) {
+      strokeBox(ordX + 20, smY + 14, 15, 38, '#9cbcd9', '#3c6288', 1.2);
+      strokeBox(ordX + 43, smY + 14, 15, 38, '#9cbcd9', '#3c6288', 1.2);
       drawArrow(ordX + 37, smY + 33, ordX + 12, C.doorOpen, '#2f7a3e');
       drawArrow(ordX + 41, smY + 33, ordX + 66, C.doorOpen, '#2f7a3e');
+    } else if (seqClosing) {
+      strokeBox(ordX + 24, smY + 14, 13, 38, '#9cbcd9', '#3c6288', 1.2);
+      strokeBox(ordX + 41, smY + 14, 13, 38, '#9cbcd9', '#3c6288', 1.2);
+      drawArrow(ordX + 6, smY + 33, ordX + 25, C.doorOpen, '#2f7a3e');
+      drawArrow(ordX + 72, smY + 33, ordX + 53, C.doorOpen, '#2f7a3e');
     } else {
-      drawArrow(ordX + 12, smY + 33, ordX + 37, C.doorOpen, '#2f7a3e');
-      drawArrow(ordX + 66, smY + 33, ordX + 41, C.doorOpen, '#2f7a3e');
+      // 车门/屏蔽门均已关闭，显示向前发车绿箭头
+      const ay = smY + 33;
+      c.fillStyle = C.doorOpen;
+      c.strokeStyle = '#2f7a3e';
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.moveTo(ordX + 14, ay - 7);
+      c.lineTo(ordX + 44, ay - 7);
+      c.lineTo(ordX + 44, ay - 15);
+      c.lineTo(ordX + 65, ay);
+      c.lineTo(ordX + 44, ay + 15);
+      c.lineTo(ordX + 44, ay + 7);
+      c.lineTo(ordX + 14, ay + 7);
+      c.closePath();
+      c.fill();
+      c.stroke();
     }
 
     // 右下方：后备模式/CBTC 模式 + [CBTC]
@@ -422,18 +426,17 @@ export function drawAlstomBlue(c: CanvasRenderingContext2D, t: TrainSnap, d: Dmi
 
   strokeBox(LOG.x, LOG.y, LOG.w, LOG.row * LOG.rows, C.logBg, C.border, 1.5);
   const rows = (d?.log ?? []).slice(0, LOG.rows);
+  const modeLabel = t.mode === 'DTO' || t.mode === 'AM' ? 'ATO' : t.mode === 'CM' ? 'CM' : t.mode === 'RM' ? 'RM' : formatDrivingMode(t.mode);
   if (!rows.length) {
-    txt(`${formatDrivingMode(t.mode)} 模式运行`, LOG.x + 10, LOG.y + 19, 14, C.dim, false, 'left', LOG.w - 20);
+    txt(`${modeLabel} 模式运行`, LOG.x + 10, LOG.y + 19, 14, C.dim, false, 'left', LOG.w - 20);
   } else {
     rows.forEach((m, i) => {
-      const col = m.k === 'alarm' ? C.red : m.k === 'warn' ? '#9e6200' : C.ink;
-      txt(`${fmtTime(m.t % 86400, false)} ${m.m}`, LOG.x + 8, LOG.y + 18 + i * LOG.row, 13.5, col, m.k === 'alarm', 'left', LOG.w - 16);
+      txt(m.m, LOG.x + 8, LOG.y + 18 + i * LOG.row, 13.5, C.ink, false, 'left', LOG.w - 16);
     });
   }
 
   // ---- 底栏（无横贯黑线：紧贴左下角模式色块 + 受电弓网压/风压 + 6 枚功能图标按钮）
   const botY = 568;
-  const modeLabel = formatDrivingMode(t.mode);
   const modeBg = t.mode === 'RM' ? C.modeRm : t.mode === 'CM' ? C.modeCm : C.modeAuto;
   strokeBox(10, botY + 34, 62, 26, modeBg, C.border, 1.4);
   txt(modeLabel, 41, botY + 53, 16, C.ink, true, 'center');

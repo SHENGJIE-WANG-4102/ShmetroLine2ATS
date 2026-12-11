@@ -172,16 +172,17 @@ describe('Line 10 Alstom blue DMI', () => {
  });
 
  function mockCtx() {
-  const texts: { s: string; x: number; y: number }[] = [];
+  const texts: { s: string; x: number; y: number; col: string; font: string }[] = [];
   const noop = () => {};
   const grad = { addColorStop: noop };
-  const c = {
+  const state = {
    fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left', textBaseline: 'alphabetic', lineCap: 'butt',
    createLinearGradient: () => grad,
    fillRect: noop, strokeRect: noop, beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop,
    quadraticCurveTo: noop, arc: noop, fill: noop, stroke: noop,
-   fillText: (s: string, x: number, y: number) => { texts.push({ s, x, y }); },
-  } as unknown as CanvasRenderingContext2D;
+   fillText: (s: string, x: number, y: number) => { texts.push({ s, x, y, col: String(state.fillStyle), font: state.font }); },
+  };
+  const c = state as unknown as CanvasRenderingContext2D;
   return { c, texts };
  }
 
@@ -225,6 +226,10 @@ describe('Line 10 Alstom blue DMI', () => {
   const runLabels = run.texts.map(t => t.s);
   expect(runLabels).toContain('车门');
   expect(runLabels).toContain('天潼路站');
+  const ebRow = run.texts.find(t => t.s === '紧急制动：超速');
+  expect(ebRow).toBeDefined();
+  expect(ebRow?.col).toBe('#0d2d4d');
+  expect(ebRow?.font.startsWith('bold')).toBe(false);
   expect(runLabels).not.toContain('站台屏蔽门');
   expect(runLabels).not.toContain('停站状态');
   expect(runLabels).not.toContain('发车信息');
@@ -232,21 +237,28 @@ describe('Line 10 Alstom blue DMI', () => {
 
   const dwell = mockCtx();
   drawAlstomBlue(dwell.c, snap({ v: 0, mode: 'CM', doors: true, doorSide: 'L', phase: 'dwell' }),
-   dmiData({ targetDistance: 0, psd: 'open', trainDoor: 'open', doorsDone: true, stopWin: 'aligned', next: '天潼路站' }), 44350);
+   dmiData({ targetDistance: 0, psd: 'open', trainDoor: 'open', dep: 44375, stopWin: 'aligned', next: '天潼路站' }), 44350);
   const dwellLabels = dwell.texts.map(t => t.s);
   expect(dwellLabels).toContain('站台屏蔽门');
   expect(dwellLabels).toContain('车门');
   expect(dwellLabels).toContain('停站状态');
   expect(dwellLabels).toContain('发车信息');
   expect(dwellLabels).toContain('发车顺序');
+  expect(dwellLabels).toContain('25 s');
   expect(dwellLabels).not.toContain('天潼路站');
+
+  // 计时结束后发车信息显示两条杠
+  const dwellDone = mockCtx();
+  drawAlstomBlue(dwellDone.c, snap({ v: 0, mode: 'CM', doors: false, phase: 'dwell', dwellLeft: 0 }),
+   dmiData({ targetDistance: 0, psd: 'closed', trainDoor: 'closed', dep: 44350, stopWin: 'aligned', next: '天潼路站' }), 44350);
+  expect(dwellDone.texts.map(t => t.s)).toContain('—  —');
  });
 
  it('renders mode slots without F/A/M placeholders and hits alarm rows via alstomAlarmAt', () => {
   for (const [mode, slotMark, badge] of [
    ['CM', null, 'CM'],
    ['AM', 'A', 'ATO'],
-   ['DTO', 'FAM', 'FAM'],
+   ['DTO', 'A', 'ATO'],
    ['RM', 'RM', 'RM'],
   ] as const) {
    const { c, texts } = mockCtx();
