@@ -1467,9 +1467,10 @@ export function answerOverrun(sim: Sim, tr: Train | undefined, option: string, a
     return { ok: true, msg: '越站运行，前方站广播' };
   }
   // An automatic answer cannot clear a physical obstruction: a return the rear
-  // blocks would never move, and the wait chain then cycles. Away from the
-  // terminus the call's other answer (pass the stop) is the one that runs.
-  if (auto && tr.manual && task.dep !== null) {
+  // blocks would never move (manual train) or would back into the follower
+  // (automatic train), and the wait chain then cycles. Away from the terminus
+  // the call's other answer (pass the stop) is the one that runs.
+  if (auto && task.dep !== null) {
     const prior = tr.retreat;
     tr.retreat = { distance: d, authorised: true };
     const permit = reversePermission(sim, tr);

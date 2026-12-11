@@ -239,6 +239,21 @@ describe('driver controls and physical enable',()=>{
   expect(t.tasks.length).toBe(tasks-1);
   expect(s.metrics.callsAnswered).toBe(0);
  });
+ it('the same refusal holds when the overrunning train is running automatically, not under manual driving',()=>{
+  const {s,t}=driveOverrun();
+  const end=s.topo.links[t.link].len;
+  s.linkBodies.get(t.link)!.push({train:999,from:end-1,to:end});
+  t.manual=false;t.mode='DTO';
+  updateTrainTasks(s,t);
+  expect(reversePermission(s,t)).toMatchObject({ok:false,train:999});
+  const call=s.calls.find(c=>c.kind==='overrun'&&c.state==='ringing')!;
+  const tasks=t.tasks.length,off=t.off;
+  expect(answerCall(s,call.id,call.auto,true).ok).toBe(true);
+  // the blocked return is not authorised and the train does not back into the follower
+  expect(t.retreat).toBeUndefined();
+  expect(t.off).toBe(off);
+  expect(t.tasks.length).toBe(tasks-1);
+ });
  it('a direction association alone permits return, but overlapping issued or retained MA still refuses it',()=>{
   const {s,t}=driveOverrun(4,true);
   const steps=t.body.map(b=>({link:b.link,dir:t.hist.find(h=>h.link===b.link)!.dir}));
