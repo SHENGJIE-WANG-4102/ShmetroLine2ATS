@@ -125,6 +125,20 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   minTurnback: { FB: 270, GQL: 300, ZXX: 270, LTN: 150 }, // 【假设】完整作业FB252.4/GQL282.3/ZXX251.2秒加余量；含到达、入尾、换端、出尾及始发门作业
   // 【假设】现有资料未见终点长候班留站台的例外，使用折返线或尾轨。
   longWaitPlatformStations: [],
+  // D286：运营准入只登记运行图实际使用、配线图有折返股道的站与到达方向（证据 B：
+  // 运行图 + 配线图）；股道、进路仍由 LAYOUT/topology 推导，不填未核实的容量。
+  turnbackPolicies: [
+    { station: 'FB', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'GQL', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'LTN', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'ZXX', fromDir: 'UP', normalUse: true, evidence: 'B' },
+  ],
+  routeCatalog: { entries: [
+    { station: 'FB', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'GQL', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'LTN', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'ZXX', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+  ] },
   platformTurnClear: {},
   depotReturns: [{ depot: 'FBD', dir: 'UP', station: 'FB' }, { depot: 'GQD', dir: 'DN', station: 'GQL' }],
   // 用户决定：三列正线过夜；feeder使用已有存车线泊位规则。

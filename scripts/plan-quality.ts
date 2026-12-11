@@ -21,6 +21,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Sim } from '../src/sim/engine';
 import { STATIONS, LAYOUT, LINE_INFO } from '../src/data/current';
+import { buildEan } from '../src/sim/duty/ean';
 
 const LINES = ['2', '10', '11', '14', '15'];
 const DAYS = ['weekday', 'weekend'] as const;
@@ -48,7 +49,7 @@ if (!process.argv.includes('--one')) {
     const m = JSON.parse(row.slice(5)) as Record<string, unknown>;
     rows.push(formatRow(m));
   }
-  const header = '线路      日型      blocks 峰  比    rev1 rev2 空转表  同库边进边出(±15m)   同站30m踢车';
+  const header = '线路      日型      blocks 峰  比    rev1 rev2 空转表  同库边进边出(±15m)   同站30m踢车   折返 紧折返 最小余量 瓶颈站(紧/折)                       +60s级联s';
   const body = [header, ...rows].join('\n');
   console.log(body);
   if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, body + '\n'); console.log(`\n已写入 ${out}`); }
@@ -60,6 +61,8 @@ interface Metrics {
   rev1: number; rev2: number; nonStandbyRev0: number;
   overlap15: number; exits: number; overlap15Share: number;
   kicks: number; kickSamples: string[]; shortSamples: string[]; rev0Samples: string[];
+  eanTurns: number; eanTight: number; eanMinSlackS: number | null;
+  eanBottlenecks: string; eanSpread60s: number; eanMs: number;
 }
 
 const dayArg = process.argv[process.argv.indexOf('--day') + 1] as 'weekday' | 'weekend' | undefined;
@@ -122,19 +125,23 @@ for (const a of arrivals) {
   }
 }
 
+const ean = buildEan(plan, sim.topo);
 const m: Metrics = {
   line: LINE_INFO.shortName, day: day === 'weekend' ? '双休日' : '工作日',
   blocks: plan.blocks.length, fleetPeak: plan.fleetPeak, ratio: plan.blocks.length / Math.max(1, plan.fleetPeak),
   rev1, rev2, nonStandbyRev0, overlap15, exits, overlap15Share: exits ? overlap15 / exits : 0,
   kicks: kicks.length, kickSamples, shortSamples, rev0Samples,
+  eanTurns: ean.turns, eanTight: ean.tightTurns, eanMinSlackS: ean.minTurnSlackS,
+  eanBottlenecks: ean.bottleneckStations.map((b) => `${b.name} ${b.tight}/${b.turns}`).join(', '),
+  eanSpread60s: ean.delaySpread60s, eanMs: Math.round(ean.ms),
 };
 console.log(`JSON ${JSON.stringify(m)}`);
-console.log(`${m.line} ${m.day}: blocks=${m.blocks} fleetPeak=${m.fleetPeak} ratio=${m.ratio.toFixed(2)} rev1=${rev1} rev2=${rev2} nonStandbyRev0=${nonStandbyRev0} overlap15=${overlap15}/${exits} kicks=${kicks.length}`);
+console.log(`${m.line} ${m.day}: blocks=${m.blocks} fleetPeak=${m.fleetPeak} ratio=${m.ratio.toFixed(2)} rev1=${rev1} rev2=${rev2} nonStandbyRev0=${nonStandbyRev0} overlap15=${overlap15}/${exits} kicks=${kicks.length} eanTurns=${ean.turns} tight=${ean.tightTurns} minSlack=${ean.minTurnSlackS} spread60=${ean.delaySpread60s} eanMs=${m.eanMs}`);
 if (kickSamples.length) console.log(`  踢车样本: ${kickSamples.join(', ')}`);
 for (const s of shortSamples) console.log(`  短命: ${s}`);
 for (const s of rev0Samples) console.log(`  空转: ${s}`);
 
 function formatRow(m: Record<string, unknown>): string {
   const pct = (Number(m.overlap15Share) * 100).toFixed(0);
-  return `${String(m.line).padEnd(7)} ${String(m.day).padEnd(6)} ${String(m.blocks).padStart(6)} ${String(m.fleetPeak).padStart(3)} ${Number(m.ratio).toFixed(2)}  ${String(m.rev1).padStart(4)} ${String(m.rev2).padStart(4)} ${String(m.nonStandbyRev0).padStart(6)}   ${String(m.overlap15).padStart(4)}/${String(m.exits).padEnd(4)}(${pct}%)      ${String(m.kicks).padStart(4)}`;
+  return `${String(m.line).padEnd(7)} ${String(m.day).padEnd(6)} ${String(m.blocks).padStart(6)} ${String(m.fleetPeak).padStart(3)} ${Number(m.ratio).toFixed(2)}  ${String(m.rev1).padStart(4)} ${String(m.rev2).padStart(4)} ${String(m.nonStandbyRev0).padStart(6)}   ${String(m.overlap15).padStart(4)}/${String(m.exits).padEnd(4)}(${pct}%)      ${String(m.kicks).padStart(4)} ${String(m.eanTurns).padStart(5)} ${String(m.eanTight).padStart(5)} ${String(m.eanMinSlackS ?? '-').padStart(6)}  ${String(m.eanBottlenecks).padEnd(38)} ${String(m.eanSpread60s).padStart(6)}`;
 }

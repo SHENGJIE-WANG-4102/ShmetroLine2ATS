@@ -460,6 +460,22 @@ export const OPERATIONS = {
   rearTurnback: REAR_TURNBACK,
   // 小交路折返在中间线站台换端候发；不作为日间或过夜存车点（D170）。
   longWaitPlatformStations: ['GLL'] as const,
+  // D286：运营准入只登记运行图实际使用、配线图上有折返股道的站与到达方向（证据 B：
+  // 运行图 + 配线图）；股道、进路仍由 LAYOUT/topology 推导，不另抄一遍，也不填未核实的容量。
+  turnbackPolicies: [
+    { station: 'PXL', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'PDA', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'GLL', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'SHR', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'GJH', fromDir: 'UP', normalUse: true, evidence: 'B' },
+  ] as const,
+  routeCatalog: { entries: [
+    { station: 'PXL', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'PDA', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'GLL', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'SHR', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'GJH', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+  ] as const },
   /** platform turnback track: minimum time from one turning train's departure
    *  to the next turning train's arrival on the same track (s). The leaving
    *  train must clear the shared west throat before the next entry route

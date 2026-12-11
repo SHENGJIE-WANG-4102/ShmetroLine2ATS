@@ -280,6 +280,26 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   // 用户决定（2026-11-15）：始发站平峰在站台停（开门候车），高峰看排图；站台上站这么久算正常折返作业，不算长候班
   originStandS: 180,
   longWaitPlatformStations: ['NX'], // 南翔小交路在中间线站台上候发换端（没有别的折返线）
+  // D286：运营准入只登记运行图实际使用、配线图有折返股道的站与到达方向（证据 B：
+  // 运行图 + 配线图）；股道、进路仍由 LAYOUT/topology 推导，不填未核实的容量。
+  turnbackPolicies: [
+    { station: 'JDB', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'DSL', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'HQ', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'LSH', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'NX', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'SL', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'ZR', fromDir: 'DN', normalUse: true, evidence: 'B' },
+  ],
+  routeCatalog: { entries: [
+    { station: 'JDB', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'DSL', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'HQ', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'LSH', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'NX', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'SL', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'ZR', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+  ] },
   platformTurnClear: {},
   // 回段：图上城北路只接嘉定北下行正线，数据照图写；赛车场只接上行正线，但因站东 X 放不下，
   // 数据里的出入段线暂写双Y（见 LAYOUT.sidings 注释和汇报【待定】）。川杨河接哪条正线看不清，按两正线【假设】。

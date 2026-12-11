@@ -150,6 +150,22 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   minTurnback: { ZZG: 240, GCP: 240, SBL: 180, GLU: 150 },
   // 【假设】古浪路兼作小交路终点，折返等待留在中间站台，避免与存车泊位冲突。
   longWaitPlatformStations: ['GLU'],
+  // D286：运营准入只登记运行图实际使用、配线图有折返股道的站与到达方向（证据 B：
+  // 运行图 + 配线图）；股道、进路仍由 LAYOUT/topology 推导，不填未核实的容量。
+  turnbackPolicies: [
+    { station: 'GCP', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'ZZG', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'SBL', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'GLU', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'GLU', fromDir: 'UP', normalUse: true, evidence: 'B' },
+  ],
+  routeCatalog: { entries: [
+    { station: 'GCP', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'ZZG', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'SBL', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'GLU', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'GLU', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+  ] },
   platformTurnClear: { GLU: 60 },
   terminalClearS: 60,
   platformChangeEndsS: { GLU: 30 },

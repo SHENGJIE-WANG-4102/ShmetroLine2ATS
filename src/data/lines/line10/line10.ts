@@ -237,7 +237,19 @@ export const OPERATIONS: CoreLineData['OPERATIONS'] = {
   // 两面要留给前后两列车，不设长候（见 longWaitPlatformStations 说明）。
   turnbackPolicies: [
     { station: 'XJWC', fromDir: 'DN', normalUse: true, standCapacity: 1, maxStandS: 1500, evidence: 'C' },
+    // D286：运行图实际折返方向 + 配线图股道（证据 B）；不填未核实的容量与最长候班。
+    { station: 'HQT', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'HZL', fromDir: 'UP', normalUse: true, evidence: 'B' },
+    { station: 'JLL', fromDir: 'DN', normalUse: true, evidence: 'B' },
+    { station: 'JWTC', fromDir: 'DN', normalUse: true, evidence: 'B' },
   ],
+  routeCatalog: { entries: [
+    { station: 'XJWC', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'C' },
+    { station: 'HQT', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'HZL', fromDir: 'UP', toDir: 'DN', use: 'normal', evidence: 'B' },
+    { station: 'JLL', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+    { station: 'JWTC', fromDir: 'DN', toDir: 'UP', use: 'normal', evidence: 'B' },
+  ] },
   platformTurnClear: {},
   // 回段：吴中路接支线（入口龙柏新村），港城路接主线东段（入口高桥西）。
   depotReturns: [
