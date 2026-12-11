@@ -85,7 +85,7 @@ export function answerCall(sim: Sim, id: number, option: string, auto = false): 
   const opt = call.options.find((o) => o.key === option);
   if (!opt) return { ok: false, msg: '无此应答' };
   if (auto && (option === 'rm' || call.kind === 'rmPreset' && option === 'approve')) return { ok: false, msg: '自动应答不能授权RM' };
-  const r = applyAnswer(sim, call, option);
+  const r = applyAnswer(sim, call, option, auto);
   if (!r.ok) {
     sim.log('C', '通话', `【应答拒绝】${call.from}：${r.msg}`, { manual: !auto });
     return r;
@@ -98,7 +98,7 @@ export function answerCall(sim: Sim, id: number, option: string, auto = false): 
   return { ok: r.ok, msg: `${opt.label}${r.msg ? `：${r.msg}` : ''}` };
 }
 
-function applyAnswer(sim: Sim, call: RadioCall, option: string): { ok: boolean; msg: string } {
+function applyAnswer(sim: Sim, call: RadioCall, option: string, auto = false): { ok: boolean; msg: string } {
   const tr = call.train !== undefined ? sim.trains.get(call.train) : undefined;
   switch (call.kind) {
     case 'vTraction':
@@ -107,7 +107,7 @@ function applyAnswer(sim: Sim, call: RadioCall, option: string): { ok: boolean; 
     case 'vBrake':
       return answerVehicle(sim, call.kind, tr, option);
     case 'overrun':
-      return answerOverrun(sim, tr, option);
+      return answerOverrun(sim, tr, option, auto);
     case 'degrade':
       if (!tr) return { ok: false, msg: '列车已不在线' };
       return answerDegrade(sim, tr, option);

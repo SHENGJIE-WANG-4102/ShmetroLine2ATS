@@ -1450,7 +1450,7 @@ export function atoOverrun(sim: Sim, tr: Train, task: StopTask, err: number, ref
   });
 }
 
-export function answerOverrun(sim: Sim, tr: Train | undefined, option: string): { ok: boolean; msg: string } {
+export function answerOverrun(sim: Sim, tr: Train | undefined, option: string, auto = false): { ok: boolean; msg: string } {
   if (!tr || !tr.overrun) return { ok: false, msg: '情况已变化' };
   const task = tr.tasks[0];
   const d = tr.overrun;
@@ -1465,6 +1465,21 @@ export function answerOverrun(sim: Sim, tr: Train | undefined, option: string): 
     sim.log('B', '列车', `列车 ${trainLabel(tr)} ${STATIONS[task.station].name} 过标 ${d.toFixed(0)} m，越站（未办理客运）`);
     tr.tasks.shift();
     return { ok: true, msg: '越站运行，前方站广播' };
+  }
+  // An automatic answer cannot clear a physical obstruction: a return the rear
+  // blocks would never move, and the wait chain then cycles. Away from the
+  // terminus the call's other answer (pass the stop) is the one that runs.
+  if (auto && tr.manual && task.dep !== null) {
+    const prior = tr.retreat;
+    tr.retreat = { distance: d, authorised: true };
+    const permit = reversePermission(sim, tr);
+    if (!permit.ok) {
+      tr.retreat = undefined;
+      sim.log('B', '列车', `列车 ${trainLabel(tr)} ${STATIONS[task.station].name} 过标 ${d.toFixed(0)} m，退行受阻（${permit.detail}），越站（未办理客运）`);
+      tr.tasks.shift();
+      return { ok: true, msg: '退行受阻，越站运行，前方站广播' };
+    }
+    tr.retreat = prior;
   }
   // Already taken over (key in, OCC told): the attendant only backs up, no second takeover sequence.
   if (unattended('doorClose') && tr.manual && tr.uto?.stage === 'manual') {
@@ -3258,7 +3273,14 @@ function rescueStep(sim: Sim, tr: Train, target: number) {
   // failed train is the first train beyond it. Held by any other train, the
   // rescuer waits like any follower.
   const byTarget = tr.maTrain === f.id || (tr.maTrain < 0 && trainAheadOf(sim, tr, 400) === f.id);
-  if (tr.mode !== 'RM' && tr.v < 0.05 && tr.maDist < 60 && byTarget && !unsafeAhead(sim, tr, f.id)) {
+  // An RM authority is issued per signal: a stopped rescuer whose grant belongs
+  // to an earlier signal cannot pass the one it stands at, even with metres
+  // left. Re-issue the same rescue authority for this signal while the failed
+  // train is the only one ahead.
+  const rmStopsHere = tr.mode === 'RM' && tr.nextSignal >= 0 && tr.nextSignalDist < 40
+    && (tr.rmSig !== tr.nextSignal || tr.rmAuth <= tr.nextSignalDist + 1);
+  if (tr.v < 0.05 && tr.maDist < 60 && (tr.mode !== 'RM' || rmStopsHere)
+    && byTarget && !unsafeAhead(sim, tr, f.id)) {
     // the rescue order authorises passing the signal between the rescuer and the failed train
     const sig = tr.nextSignal >= 0 && tr.nextSignalDist <= tr.maDist + 15 ? tr.nextSignal : -1;
     grantRM(sim, tr, 400, sig, '救援连挂（≤3km/h 接近）');

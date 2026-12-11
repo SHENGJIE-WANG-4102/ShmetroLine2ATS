@@ -3,6 +3,7 @@ import {Sim} from '../src/sim/engine';
 import {platformBerth} from '../src/sim/timetable';
 import {driverDoor,doorEnable,updateTrainTasks,answerOverrun,atoStartReady} from '../src/sim/ats';
 import {computeBody,indexBodies,updateTrainMotion,reversePermission,scanAhead,refreshAuthority} from '../src/sim/movement';
+import {answerCall} from '../src/sim/radio';
 import {doorMotionTick} from '../src/sim/psd';
 import {capture,restore} from '../src/sim/state';
 import {carryWorld,nextOperatingConfig,DAY_S} from '../src/sim/operatingDay';
@@ -222,6 +223,21 @@ describe('driver controls and physical enable',()=>{
   s.command({c:'reverser',train:t.id,position:1});s.drive(t.id,4);updateTrainMotion(s,t,.1);expect(t.v).toBe(0);
   if(blocker==='route')expect(s.routes.get(0)?.owner).toBe(999);
   expect(s.command({c:'radio',call:call.id,option:'skip'}).ok).toBe(true);expect(t.retreat).toBeUndefined();
+ });
+ it('an automatic answer cannot clear a physically blocked return: it passes the stop instead',()=>{
+  const {s,t}=driveOverrun();
+  const end=s.topo.links[t.link].len;
+  s.linkBodies.get(t.link)!.push({train:999,from:end-1,to:end});
+  updateTrainTasks(s,t);
+  expect(reversePermission(s,t)).toMatchObject({ok:false,train:999});
+  const call=s.calls.find(c=>c.kind==='overrun'&&c.state==='ringing')!;
+  expect(call.auto).toBe('back');
+  const tasks=t.tasks.length;
+  expect(answerCall(s,call.id,call.auto,true).ok).toBe(true);
+  // the impossible retreat is not authorised; the call's other answer runs
+  expect(t.retreat).toBeUndefined();
+  expect(t.tasks.length).toBe(tasks-1);
+  expect(s.metrics.callsAnswered).toBe(0);
  });
  it('a direction association alone permits return, but overlapping issued or retained MA still refuses it',()=>{
   const {s,t}=driveOverrun(4,true);
